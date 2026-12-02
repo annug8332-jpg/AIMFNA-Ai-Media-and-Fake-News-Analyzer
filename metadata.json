@@ -1,0 +1,6 @@
+{
+  "name": "AIMFNA – AI Media & Fake News Analyzer",
+  "description": "Real-time AI media and fake news analyzer that verifies text, images, and videos with a consolidated authenticity score and detailed trust report.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

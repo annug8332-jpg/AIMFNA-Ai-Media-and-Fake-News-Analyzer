@@ -1,0 +1,47 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+  }
+}
+
+.aimfna-canvas-wash {
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(ellipse 80% 42% at 15% -5%, rgba(37, 99, 235, 0.12), transparent 65%),
+    radial-gradient(ellipse 65% 38% at 88% 4%, rgba(6, 182, 212, 0.1), transparent 60%),
+    radial-gradient(ellipse 50% 35% at 50% 28%, rgba(79, 70, 229, 0.05), transparent 70%);
+}
+
+html.dark .aimfna-canvas-wash {
+  background-color: #080c15;
+  background-image:
+    radial-gradient(ellipse 80% 44% at 14% -4%, rgba(37, 99, 235, 0.22), transparent 65%),
+    radial-gradient(ellipse 64% 36% at 88% 2%, rgba(14, 165, 233, 0.14), transparent 60%),
+    radial-gradient(ellipse 55% 38% at 50% 24%, rgba(79, 70, 229, 0.1), transparent 70%);
+}
+

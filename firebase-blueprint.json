@@ -1,0 +1,181 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile stored privately under the user's UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "AnalysisRecord": {
+      "title": "AnalysisRecord",
+      "description": "Consolidated multimodal authenticity and trust report saved for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "textSnippet": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "modalities": {
+          "type": "array",
+          "description": "Active modalities analyzed (text, image, video)."
+        },
+        "trustScore": {
+          "type": "integer",
+          "description": "Consolidated authenticity score from 0 to 100."
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["Fake", "Doubtful", "Reliable"],
+          "maxLength": 20
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "advice": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "factors": {
+          "type": "array",
+          "description": "Four scoring rubric factors summing to trustScore."
+        },
+        "modalityReports": {
+          "type": "array",
+          "description": "Per-modality forensic breakdown for text, image, and video."
+        },
+        "reasons": {
+          "type": "array",
+          "description": "Top plain-language reasons supporting the score."
+        },
+        "redFlags": {
+          "type": "array",
+          "description": "Detected linguistic, visual, or temporal red flags."
+        },
+        "claims": {
+          "type": "array",
+          "description": "Extracted factual claims and verification statuses."
+        },
+        "sources": {
+          "type": "array",
+          "description": "Corroborating or contradicting news, fact-check, and reference links."
+        },
+        "limits": {
+          "type": "array",
+          "description": "Scoring guardrails or overrides applied."
+        },
+        "headlineMatch": {
+          "type": "object",
+          "description": "Closest live news headline match percentage."
+        },
+        "evidenceAvailable": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "title",
+        "textSnippet",
+        "modalities",
+        "trustScore",
+        "verdict",
+        "summary",
+        "advice",
+        "factors",
+        "modalityReports",
+        "reasons",
+        "redFlags",
+        "claims",
+        "sources",
+        "limits",
+        "evidenceAvailable",
+        "createdAt"
+      ]
+    },
+    "AnalysisFeedback": {
+      "title": "AnalysisFeedback",
+      "description": "User rating and optional correction comment linked to a saved AnalysisRecord.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "analysisId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "analysisId", "rating", "comment", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile document owned by userId."
+    },
+    "/users/{userId}/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/AnalysisRecord" },
+      "description": "User's private media & news authenticity analysis reports."
+    },
+    "/users/{userId}/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/AnalysisFeedback" },
+      "description": "User feedback ratings tied to a specific analysis record."
+    }
+  }
+}

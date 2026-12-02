@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalysisRecord(data) {
+      return data.keys().hasAll([
+          'uid', 'title', 'textSnippet', 'modalities', 'trustScore',
+          'verdict', 'summary', 'advice', 'factors', 'modalityReports',
+          'reasons', 'redFlags', 'claims', 'sources', 'limits',
+          'evidenceAvailable', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'title', 'textSnippet', 'modalities', 'trustScore',
+          'verdict', 'summary', 'advice', 'factors', 'modalityReports',
+          'reasons', 'redFlags', 'claims', 'sources', 'limits',
+          'headlineMatch', 'evidenceAvailable', 'createdAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.textSnippet is string && data.textSnippet.size() <= 1000
+        && data.modalities is list && data.modalities.size() >= 1 && data.modalities.size() <= 3 && data.modalities[0] is string
+        && data.trustScore is int && data.trustScore >= 0 && data.trustScore <= 100
+        && data.verdict is string && data.verdict in ['Fake', 'Doubtful', 'Reliable']
+        && data.summary is string && data.summary.size() <= 1000
+        && data.advice is string && data.advice.size() <= 500
+        && data.factors is list && data.factors.size() >= 1 && data.factors.size() <= 6 && data.factors[0] is map
+        && data.modalityReports is list && data.modalityReports.size() >= 1 && data.modalityReports.size() <= 3 && data.modalityReports[0] is map
+        && data.reasons is list && data.reasons.size() <= 10 && (data.reasons.size() == 0 || data.reasons[0] is string)
+        && data.redFlags is list && data.redFlags.size() <= 15 && (data.redFlags.size() == 0 || data.redFlags[0] is string)
+        && data.claims is list && data.claims.size() <= 10 && (data.claims.size() == 0 || data.claims[0] is map)
+        && data.sources is list && data.sources.size() <= 20 && (data.sources.size() == 0 || data.sources[0] is map)
+        && data.limits is list && data.limits.size() <= 10 && (data.limits.size() == 0 || data.limits[0] is string)
+        && (!('headlineMatch' in data) || data.headlineMatch == null || data.headlineMatch is map)
+        && data.evidenceAvailable is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAnalysisFeedback(data) {
+      return data.keys().hasAll(['uid', 'analysisId', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'analysisId', 'rating', 'comment', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isValidId(data.analysisId)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      match /analyses/{analysisId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(analysisId);
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(analysisId)
+          && isValidAnalysisRecord(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(analysisId);
+      }
+
+      match /feedback/{feedbackId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(feedbackId);
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(feedbackId)
+          && isValidAnalysisFeedback(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/analyses/$(incoming().analysisId));
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

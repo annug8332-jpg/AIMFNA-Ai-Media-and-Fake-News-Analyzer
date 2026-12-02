@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIMFNA – AI Media & Fake News Analyzer</title>
+<meta name="description" content="Review claims, trace source evidence and get a Trust Score before you share.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#04060f; --panel:rgba(255,255,255,.035); --panel2:rgba(255,255,255,.06); --line:rgba(255,255,255,.1);
+  --text:#eef1ff; --muted:#8f98b5; --blue:#4b7bff; --purple:#8b5cf6;
+  --grad:linear-gradient(90deg,#4b7bff,#8b5cf6);
+  --fake:#ef4444; --doubt:#f59e0b; --ok:#22c55e;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.55;overflow-x:hidden;
+  background-image:radial-gradient(900px 500px at 85% -5%,rgba(139,92,246,.22),transparent 60%),radial-gradient(800px 500px at 0% 35%,rgba(75,123,255,.12),transparent 60%),radial-gradient(900px 600px at 100% 80%,rgba(139,92,246,.14),transparent 60%);
+  background-attachment:fixed}
+.i{width:1em;height:1em;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+a{color:inherit}
+section[id]{scroll-margin-top:84px}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+.hidden{display:none!important}
+
+/* header */
+header{position:sticky;top:0;z-index:20;background:rgba(4,6,15,.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.bar{max-width:1040px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:14px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;font-size:17px;white-space:nowrap}
+.brand small{font-weight:500;color:var(--muted);font-size:15px}
+.logo{width:36px;height:36px;border-radius:11px;background:var(--grad);display:grid;place-items:center;font-size:19px;color:#fff;box-shadow:0 6px 20px rgba(99,102,241,.4)}
+nav.links{display:flex;gap:22px;margin-left:auto;font-size:14px;color:var(--muted)}
+nav.links a{text-decoration:none}nav.links a:hover{color:var(--text)}
+.right{display:flex;align-items:center;gap:10px;margin-left:auto}
+nav.links+.right{margin-left:0}
+.pill{border:1px solid var(--line);background:#05070f;color:var(--text);padding:8px 18px;border-radius:999px;font:600 14px inherit;font-family:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+.pill:hover{border-color:rgba(255,255,255,.28)}
+.burger{background:none;border:0;color:var(--text);font-size:26px;cursor:pointer;padding:4px;display:none}
+.user{display:flex;align-items:center;gap:8px;font-size:14px}
+.user img{width:30px;height:30px;border-radius:50%}
+.mmenu{display:none;flex-direction:column;border-top:1px solid var(--line);padding:8px 20px 14px;background:rgba(4,6,15,.95)}
+.mmenu a{padding:10px 0;text-decoration:none;color:var(--muted);border-bottom:1px solid var(--line)}
+.mmenu.open{display:flex}
+@media(max-width:860px){nav.links{display:none}.burger{display:block}.brand small{display:none}.right{margin-left:auto}}
+@media(max-width:420px){#uname{display:none}}
+
+/* hero */
+.hero{padding:56px 0 30px;display:grid;grid-template-columns:1.15fr .85fr;gap:20px;align-items:center}
+.badge{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:7px 16px;font-size:14px;color:#cdd3ea;margin-bottom:22px}
+.badge .i{color:var(--blue)}
+h1{font-size:clamp(40px,8vw,72px);line-height:1.04;margin:0 0 20px;font-weight:800;letter-spacing:-1.5px}
+.gtext{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--muted);font-size:18px;max-width:560px;margin:0 0 28px}
+.hero p b{color:var(--text)}
+.cta{display:inline-flex;align-items:center;gap:10px;background:var(--grad);color:#fff;border:0;border-radius:14px;padding:15px 28px;font:700 16px inherit;font-family:inherit;text-decoration:none;cursor:pointer;box-shadow:0 10px 34px rgba(99,102,241,.45);transition:transform .15s}
+.cta:hover{transform:translateY(-2px)}
+.visual{position:relative;height:340px}
+.vcard{position:absolute;background:rgba(18,22,38,.85);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.v1{left:0;top:10px;width:250px;transform:rotate(-6deg);animation:fl 6s ease-in-out infinite}
+.v2{right:6px;top:195px;width:220px;height:130px;transform:rotate(7deg);animation:fl 7s ease-in-out infinite reverse}
+.vcard .t{color:var(--muted);font-size:14px;margin-bottom:12px;display:flex;gap:8px;align-items:center}
+.vcard .l{height:8px;border-radius:9px;background:rgba(255,255,255,.1);margin:8px 0}
+.stamp{position:absolute;border:3px solid;border-radius:8px;font-weight:800;padding:2px 12px;letter-spacing:2px;transform:rotate(-12deg);font-size:20px;background:rgba(0,0,0,.35)}
+.stamp.f{color:var(--fake);right:-14px;bottom:-14px}
+.stamp.r{color:var(--ok);left:-12px;top:-14px;font-size:16px;transform:rotate(-14deg)}
+.play{width:62px;height:62px;border-radius:14px;border:1px solid var(--line);display:grid;place-items:center;font-size:28px;color:var(--blue);margin:14px auto 0;background:rgba(255,255,255,.04)}
+@keyframes fl{50%{translate:0 -10px}}
+@media(max-width:820px){.hero{grid-template-columns:1fr;padding-top:36px}.visual{height:340px;max-width:420px}}
+@media(prefers-reduced-motion:reduce){.vcard{animation:none!important}html{scroll-behavior:auto}}
+
+/* generic */
+.eyebrow{text-align:center;color:var(--blue);font-weight:600;letter-spacing:2px;font-size:14px;text-transform:uppercase;margin:0 0 8px}
+h2.title{text-align:center;font-size:clamp(28px,5vw,44px);margin:0 0 34px;font-weight:800;letter-spacing:-.8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:700px){.grid2{grid-template-columns:1fr}}
+.feat{padding:26px}
+.feat .ic{width:52px;height:52px;border-radius:15px;background:rgba(75,123,255,.14);display:grid;place-items:center;color:var(--blue);font-size:24px;margin-bottom:34px}
+.feat h3{margin:0 0 6px;font-size:19px}.feat p{margin:0;color:var(--muted)}
+section.block{padding:54px 0}
+
+/* how it works */
+.steps4{display:flex;flex-direction:column;align-items:stretch;gap:0;max-width:760px;margin:0 auto}
+.step{position:relative;text-align:center;padding:26px 20px 30px}
+.step .n{position:absolute;left:20px;top:18px;color:var(--blue);font-weight:700;font-size:14px}
+.step .ic{width:68px;height:68px;margin:0 auto 14px;border-radius:50%;background:var(--grad);display:grid;place-items:center;font-size:28px;color:#fff;box-shadow:0 8px 26px rgba(99,102,241,.4)}
+.step h3{margin:0;font-size:18px}
+.down{text-align:center;color:var(--blue);font-size:22px;margin:10px 0}
+
+/* trust score */
+.scale{display:grid;grid-template-columns:30fr 30fr 40fr;gap:8px;margin:20px 0 6px}
+.scale i{height:10px;border-radius:99px;display:block}
+.scale i:nth-child(1){background:var(--fake)}.scale i:nth-child(2){background:var(--doubt)}.scale i:nth-child(3){background:var(--ok)}
+.scale-l{display:grid;grid-template-columns:30fr 30fr 40fr;gap:8px;font-size:14px}
+.scale-l b{display:block}.scale-l span{color:var(--muted)}
+.bigcta{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:24px;padding:18px;border-radius:16px;background:var(--grad);color:#fff;font-weight:700;font-size:17px;text-decoration:none;border:0;font-family:inherit;cursor:pointer}
+
+/* dropdowns */
+details.dd{border:1px solid var(--line);border-radius:16px;background:var(--panel);margin-top:14px;overflow:hidden}
+details.dd>summary{list-style:none;cursor:pointer;padding:15px 18px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:12px}
+details.dd>summary::-webkit-details-marker{display:none}
+details.dd>summary .i{transition:transform .2s;color:var(--muted)}
+details.dd[open]>summary .i{transform:rotate(180deg)}
+details.dd .body{padding:0 18px 18px;color:var(--muted);font-size:15px}
+details.dd .body ol,details.dd .body ul{margin:8px 0 0;padding-left:20px}
+details.dd .body li{margin:7px 0}
+details.dd .body b{color:var(--text)}
+.rule{margin-top:12px;padding:12px 14px;border-radius:12px;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.3);color:#c9f5d7}
+
+/* checker */
+.tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:transparent;color:var(--muted);padding:8px 18px;border-radius:999px;font:600 14px inherit;font-family:inherit;cursor:pointer}
+.tab.active{background:var(--blue);border-color:var(--blue);color:#fff}
+.tab .soon{font-size:10px;background:var(--purple);color:#fff;border-radius:6px;padding:1px 6px;margin-left:5px;vertical-align:middle}
+textarea{width:100%;min-height:170px;resize:vertical;padding:18px;border:1px solid var(--line);border-radius:18px;background:rgba(0,0,0,.35);color:var(--text);font:inherit;font-size:17px}
+textarea:focus{outline:2px solid var(--blue);outline-offset:2px}
+textarea::placeholder{color:#5b6380}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px}
+.chips{display:flex;gap:10px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#05070f;color:var(--text);padding:11px 18px;border-radius:14px;font:600 15px inherit;font-family:inherit;cursor:pointer}
+.chip:hover{border-color:var(--blue)}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--blue);color:#fff;border:0;padding:13px 26px;border-radius:14px;font:700 16px inherit;font-family:inherit;cursor:pointer}
+.btn:hover{filter:brightness(1.1)}.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text);padding:8px 14px;font-size:14px;font-weight:600}
+.note{color:var(--muted);font-size:13px;margin:14px 0 0}
+.err{background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.35);color:#ff8f8f;border-radius:14px;padding:14px 16px;margin-top:14px;font-size:15px}
+.gate{text-align:center;padding:26px 10px}.gate h3{margin:0 0 6px;font-size:22px}.gate p{color:var(--muted);margin:0 0 6px}
+#gbtn{display:flex;justify-content:center;margin-top:16px;min-height:44px}
+.svc{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.svc span{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted)}
+.svc .on{color:#9ae6b4;border-color:rgba(34,197,94,.4)}
+.comingsoon{text-align:center;padding:40px 10px}.comingsoon h3{margin:0 0 6px;font-size:22px}.comingsoon p{color:var(--muted);margin:0 auto;max-width:460px}
+
+/* progress */
+.steps{list-style:none;padding:0;margin:0}
+.steps li{display:flex;gap:12px;align-items:center;padding:9px 0;color:var(--muted)}
+.steps li .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);flex:none}
+.steps li.run{color:var(--text)}.steps li.run .dot{border-color:var(--blue);border-top-color:transparent;animation:spin .8s linear infinite}
+.steps li.done{color:var(--text)}.steps li.done .dot{background:var(--ok);border-color:var(--ok)}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* result */
+.mt{margin-top:18px}
+.gauge-wrap{display:flex;gap:26px;align-items:center;flex-wrap:wrap}
+.gauge{position:relative;width:230px;flex:none}.gauge svg{width:100%;display:block}
+.gauge .num{position:absolute;left:0;right:0;bottom:4px;text-align:center}
+.gauge .num b{font-size:46px;line-height:1}.gauge .num span{display:block;font-size:13px;color:var(--muted)}
+.verdict{display:inline-block;padding:4px 14px;border-radius:999px;color:#fff;font-weight:700;font-size:14px;margin-bottom:10px}
+.v-Fake{background:var(--fake)}.v-Doubtful{background:var(--doubt)}.v-Reliable{background:var(--ok)}
+h4{margin:22px 0 8px;font-size:16px}
+ul.clean{margin:0;padding-left:20px}ul.clean li{margin:5px 0}
+.claim{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.claim .st{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:2px 8px;border-radius:6px;color:#fff;margin-right:6px}
+.st-supported{background:var(--ok)}.st-disputed{background:var(--doubt)}.st-false{background:var(--fake)}.st-unverified{background:#64708f}
+.src{display:block;padding:11px 0;border-bottom:1px solid var(--line);text-decoration:none}.src:last-child{border-bottom:0}.src strong{color:#9db6ff}
+.flags{display:flex;gap:8px;flex-wrap:wrap}.flag{background:rgba(239,68,68,.12);color:#ff9d9d;border-radius:8px;padding:4px 10px;font-size:13px}
+.hm{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:16px;background:rgba(255,255,255,.03)}
+.hm.pass{border-color:rgba(34,197,94,.45);background:rgba(34,197,94,.08)}
+.hm .pc{font-weight:800}.hm.pass .pc{color:var(--ok)}
+.bar2{height:8px;border-radius:99px;background:rgba(255,255,255,.1);margin:8px 0 4px;position:relative}
+.bar2 i{display:block;height:100%;border-radius:99px;background:var(--blue)}.hm.pass .bar2 i{background:var(--ok)}
+.bar2 em{position:absolute;left:60%;top:-4px;bottom:-4px;width:2px;background:#fff;opacity:.6}
+table.bd{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
+table.bd td{padding:8px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+table.bd td:last-child{text-align:right;white-space:nowrap;font-weight:700}
+.pos{color:var(--ok)}.neg{color:var(--fake)}.lim{color:var(--doubt);font-size:12px;border:1px solid rgba(245,158,11,.4);border-radius:6px;padding:1px 7px;font-weight:600}
+table.bd tr.fin td{border-bottom:0;color:var(--text);font-size:16px}
+.stars button{background:none;border:0;font-size:28px;cursor:pointer;color:#39405a;padding:0 2px}.stars button.on{color:#f59e0b}
+.hist{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}.hist:last-child{border-bottom:0}
+.hist .sc{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;flex:none;font-size:14px}
+.hist .t{flex:1;min-width:0}.hist .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.muted{color:var(--muted);font-size:14px}
+
+
+.tbl{overflow-x:auto;margin-top:10px;border-radius:12px;border:1px solid var(--line)}
+table.ft{width:100%;border-collapse:collapse;min-width:540px;font-size:14px}
+table.ft th{background:#16204a;color:#fff;text-align:left;padding:11px 12px;font-weight:700}
+table.ft td{padding:11px 12px;border-top:1px solid var(--line);vertical-align:top;color:var(--muted)}
+table.ft td:first-child{color:var(--text);font-weight:600}
+table.ft td:nth-child(2){white-space:nowrap;color:var(--text);font-weight:700}
+table.ft tr:nth-child(even) td{background:rgba(255,255,255,.025)}
+table.ft tr.tot td{background:rgba(75,123,255,.14);color:var(--text);font-weight:700}
+.adj{margin:12px 0 0;padding:0;list-style:none}
+.adj li{margin:6px 0;padding:9px 12px;border-radius:10px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.35);color:#ffd28a;font-size:14px}
+.icon-btn{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:10px;min-width:38px;height:38px;display:inline-flex;align-items:center;justify-content:center;font:600 13px inherit;font-family:inherit;cursor:pointer;flex:none;padding:0 10px;font-size:17px}
+.icon-btn:hover{color:#ff8f8f;border-color:rgba(239,68,68,.5)}
+.icon-btn.armed{background:rgba(239,68,68,.15);color:#ff8f8f;border-color:rgba(239,68,68,.6);font-size:13px}
+.hbtns{display:flex;gap:8px}
+
+/* faq + footer */
+.faq{max-width:760px;margin:0 auto}
+.faq details.dd{margin-top:12px}
+footer{border-top:1px solid var(--line);margin-top:30px;padding:26px 0 40px;color:var(--muted);font-size:14px;text-align:center}
+footer .brand{justify-content:center;margin-bottom:10px;color:var(--text)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v17M7 20h10M4 7h16"/><path d="M4 7l-3 7a3 3 0 006 0zM20 7l-3 7a3 3 0 006 0z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1116 0"/><path d="M12 17l4-5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.5 7.2L4 20l1-4.5A8 8 0 1121 12z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 5h13v14H6a2 2 0 01-2-2zM17 9h3v8a2 2 0 01-2 2M8 9h6M8 13h6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+</svg>
+
+<header>
+  <div class="bar">
+    <a class="brand" href="#top"><span class="logo"><svg class="i"><use href="#i-shield"/></svg></span>AIMFNA <small>– AI Media &amp; Fake News Analyzer</small></a>
+    <nav class="links"><a href="#features">Features</a><a href="#how">How it works</a><a href="#trust">Trust Score</a><a href="#faq">FAQ</a></nav>
+    <div class="right">
+      <a class="pill" id="signinBtn" href="#check">Sign in</a>
+      <div class="user hidden" id="userBox"><img id="avatar" alt=""><span id="uname"></span><button class="pill" id="logout">Sign out</button></div>
+      <button class="burger" id="burger" aria-label="Menu"><svg class="i"><use href="#i-menu"/></svg></button>
+    </div>
+  </div>
+  <div class="mmenu" id="mmenu"><a href="#features">Features</a><a href="#how">How it works</a><a href="#trust">Trust Score</a><a href="#check">Check news</a><a href="#faq">FAQ</a></div>
+</header>
+
+<main id="top">
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <div class="badge"><svg class="i"><use href="#i-shield"/></svg>Fight Fake News. Spread Truth.</div>
+      <h1>Think Before You <span class="gtext">Share!</span></h1>
+      <p><b>AI Media &amp; Fake News Analyzer</b> — Review claims, trace source evidence and spot missing context. Get a Trust Score you can understand — with the reasons behind it.</p>
+      <a class="cta" href="#check">Check News Now <svg class="i"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="visual" aria-hidden="true">
+      <div class="vcard v1"><div class="t"><svg class="i"><use href="#i-news"/></svg>Breaking News</div><div class="l"></div><div class="l" style="width:80%"></div><div class="l" style="width:55%"></div><span class="stamp f">FAKE</span></div>
+      <div class="vcard v2"><span class="stamp r">REAL</span><div class="play"><svg class="i"><use href="#i-play"/></svg></div></div>
+    </div>
+  </section>
+
+  <section class="block" id="features">
+    <div class="grid2">
+      <div class="card feat"><div class="ic"><svg class="i"><use href="#i-gauge"/></svg></div><h3>Evidence-Based Score</h3><p>0–100 from fact-checks, live news and writing signals.</p></div>
+      <div class="card feat"><div class="ic"><svg class="i"><use href="#i-layers"/></svg></div><h3>Text, Image &amp; Video</h3><p>Text checks work today. Image and video are coming soon.</p></div>
+      <div class="card feat"><div class="ic"><svg class="i"><use href="#i-shield"/></svg></div><h3>Source Evidence</h3><p>Links to the fact-checks and news we actually matched.</p></div>
+      <div class="card feat"><div class="ic"><svg class="i"><use href="#i-msg"/></svg></div><h3>Corrections &amp; Feedback</h3><p>Rate any result so wrong ones can be reviewed.</p></div>
+    </div>
+  </section>
+
+  <section class="block" id="how">
+    <p class="eyebrow">How it works</p>
+    <h2 class="title">Four simple steps to the truth</h2>
+    <div class="steps4">
+      <div class="card step"><span class="n">01</span><div class="ic"><svg class="i"><use href="#i-upload"/></svg></div><h3>Paste or Share the News</h3></div>
+      <div class="down"><svg class="i"><use href="#i-down"/></svg></div>
+      <div class="card step"><span class="n">02</span><div class="ic"><svg class="i"><use href="#i-search"/></svg></div><h3>We Review Claims &amp; Evidence</h3></div>
+      <div class="down"><svg class="i"><use href="#i-down"/></svg></div>
+      <div class="card step"><span class="n">03</span><div class="ic"><svg class="i"><use href="#i-file"/></svg></div><h3>Get an Evidence Report &amp; Trust Score</h3></div>
+      <div class="down"><svg class="i"><use href="#i-down"/></svg></div>
+      <div class="card step"><span class="n">04</span><div class="ic"><svg class="i"><use href="#i-scale"/></svg></div><h3>Decide: Trust it or Be Careful!</h3></div>
+    </div>
+  </section>
+
+  <section class="block" id="trust">
+    <div class="card">
+      <h2 style="margin:0 0 8px;font-size:30px">What is Trust Score?</h2>
+      <p style="color:var(--muted);margin:0">A score from 0 to 100 showing how well a message holds up against fact-checks, live news and the way it is written. It is a guide to help you decide, not a final verdict.</p>
+      <div class="scale"><i></i><i></i><i></i></div>
+      <div class="scale-l"><div><b style="color:var(--fake)">0–30</b><span>Fake</span></div><div><b style="color:var(--doubt)">31–60</b><span>Doubtful</span></div><div><b style="color:var(--ok)">61–100</b><span>Reliable</span></div></div>
+
+      <details class="dd">
+        <summary>How is the Trust Score calculated? <svg class="i"><use href="#i-chev"/></svg></summary>
+        <div class="body">
+          <p style="margin:6px 0 0">Every check is scored on four factors that add up to 100 points.</p>
+          <div class="tbl"><table class="ft">
+            <tr><th>Factor</th><th>Max points</th><th>What we look at</th></tr>
+            <tr><td>Evidence support</td><td>35</td><td>Fact-checks, matching live news articles, a matching Wikipedia reference article, and how closely your text matches a news headline. No evidence found means 0 here.</td></tr>
+            <tr><td>Source reliability</td><td>25</td><td>Does it name a credible source, and do independent news outlets confirm it? Chain-forward wording, suspicious links and scam patterns lose points.</td></tr>
+            <tr><td>Context and consistency</td><td>20</td><td>Specific dates and details, and a calm tone. Fake urgency, cover-up claims, ALL CAPS and many exclamation marks lose points.</td></tr>
+            <tr><td>Media and claim quality</td><td>20</td><td>Is the claim specific and checkable? Miracle cures and vague claims lose points. Text only for now; image and video are coming soon.</td></tr>
+            <tr class="tot"><td>Total</td><td>100</td><td>0–30 Fake · 31–60 Doubtful · 61–100 Reliable</td></tr>
+          </table></div>
+          <div class="rule"><b>60% headline rule:</b> if 60% or more of a live news headline's key words appear in your text, the result counts as Reliable (score of at least 70). It is not applied to chain-forwards, scam wording or miracle cures, because those can copy real headlines.</div>
+          <ul class="adj"><li>A fact-checker rating a similar claim false always wins: the score is capped at 35.</li><li>Chain-forward, scam or miracle-cure wording limits Evidence support to 8 points, because related news does not confirm such a message.</li><li>Scores stay between 5 and 95, because no check is ever 100% certain.</li></ul>
+        </div>
+      </details>
+      <a class="bigcta" href="#check"><svg class="i"><use href="#i-spark"/></svg>A smarter you, a more informed world.</a>
+    </div>
+  </section>
+
+  <section class="block" id="check">
+    <p class="eyebrow">Check news</p>
+    <h2 class="title">Check the evidence</h2>
+    <div class="card">
+      <div class="gate" id="gate">
+        <h3>Sign in to start checking</h3>
+        <p>Use your Google account. We only read your name, email and photo.</p>
+        <div id="gbtn"></div>
+        <div class="err hidden" id="authErr"></div>
+      </div>
+
+      <div id="app" class="hidden">
+        <div class="tabs">
+          <button class="tab active" data-tab="text">Text</button>
+          <button class="tab" data-tab="image">Image <span class="soon">SOON</span></button>
+          <button class="tab" data-tab="video">Video <span class="soon">SOON</span></button>
+        </div>
+
+        <div id="panel-text">
+          <textarea id="input" maxlength="4000" placeholder="Paste a news headline, article text or WhatsApp forward here…"></textarea>
+          <div class="row">
+            <div class="chips">
+              <button class="chip" data-ex="0">Demo A · School closure</button>
+              <button class="chip" data-ex="1">Demo B · Chandrayaan-3</button>
+            </div>
+            <button class="btn" id="go"><svg class="i"><use href="#i-spark"/></svg>Check evidence</button>
+          </div>
+          <div class="row" style="margin-top:8px"><span class="muted"><span id="count">0</span> / 4000</span><button class="btn ghost" id="clear">Clear</button></div>
+          <p class="note">AI-assisted review · No guarantee of accuracy · Your text is sent to our server and to the news and fact-check services to check it. A short snippet and the result are saved to your history.</p>
+          <div class="svc" id="svc"></div>
+          <div class="err hidden" id="err"></div>
+        </div>
+
+        <div id="panel-image" class="comingsoon hidden"><h3>Image analysis is coming soon</h3><p>We are building checks for AI-generated and edited images. For now, paste any text from the image into the Text tab.</p></div>
+        <div id="panel-video" class="comingsoon hidden"><h3>Video analysis is coming soon</h3><p>Deepfake and edited-video checks are on the way. For now, paste the video's caption or claim into the Text tab.</p></div>
+      </div>
+    </div>
+
+    <div class="card mt hidden" id="progress"><ul class="steps" id="steps"></ul></div>
+    <div class="card mt hidden" id="result"></div>
+
+    <div class="card mt hidden" id="histCard">
+      <div class="row" style="margin:0 0 6px"><strong>Your recent checks</strong><div class="hbtns"><button class="btn ghost" id="refreshHist">Refresh</button><button class="icon-btn" id="clearHist" aria-label="Delete all history" title="Delete all history"></button></div></div>
+      <div id="history"><p class="muted">Nothing yet.</p></div>
+    </div>
+  </section>
+
+  <section class="block" id="faq">
+    <h2 class="title">FAQ</h2>
+    <div class="faq">
+      <details class="dd"><summary>Is AIMFNA 100% accurate? <svg class="i"><use href="#i-chev"/></svg></summary><div class="body">No. It can misread sources or miss context, and the Trust Score is a guide, not a measured probability. A text that copies a real headline's words but changes a key fact could still match, so always open the linked sources.</div></details>
+      <details class="dd"><summary>What can I check? <svg class="i"><use href="#i-chev"/></svg></summary><div class="body">Text works today: headlines, articles and WhatsApp forwards. Image and video checks are coming soon.</div></details>
+      <details class="dd"><summary>Is my data stored? <svg class="i"><use href="#i-chev"/></svg></summary><div class="body">Your Google name, email and photo are used to sign you in. For each check we save the first part of your text, the score and the sources, so you can reopen it from your history. Your full text is not kept. You can delete any single check, or clear all of them, from the history list at any time.</div></details>
+      <details class="dd"><summary>What if the result is wrong? <svg class="i"><use href="#i-chev"/></svg></summary><div class="body">Use the star rating under any result to tell us. Always cross-check with official sources before sharing.</div></details>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer>
+  <a class="brand" href="#top"><span class="logo"><svg class="i"><use href="#i-shield"/></svg></span>AIMFNA <small>– AI Media &amp; Fake News Analyzer</small></a>
+  <div>© 2026 AIMFNA. Guidance, not a final judgement. Always cross-check official sources.</div>
+</footer>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+/* If the frontend is hosted on a different domain than the backend (e.g. Base44), set window.API_BASE before this script. */
+const API_BASE = window.API_BASE || '';
+const $ = (id) => document.getElementById(id);
+const EXAMPLES = [
+  "BREAKING: Government has ordered all schools across the country to be closed from tomorrow for 15 days. Forward this to all parents immediately!!!",
+  "India's Chandrayaan-3 Vikram lander successfully soft-landed near the Moon's south pole on 23 August 2023, making India the first nation to land in this region. — ISRO"
+];
+let currentId = null;
+const COLORS = { fake: '#ef4444', doubt: '#f59e0b', ok: '#22c55e' };
+const colorFor = (s) => (s <= 30 ? COLORS.fake : s <= 60 ? COLORS.doubt : COLORS.ok);
+
+async function api(path, opts = {}) {
+  const r = await fetch(API_BASE + path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || 'The evidence check could not finish. Your input is unchanged. Please try again.'); e.status = r.status; throw e; }
+  return data;
+}
+function h(tag, attrs = {}, ...kids) {            // safe DOM builder: never uses innerHTML for server data
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v); }
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+}
+const icon = (name) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'i'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.append(u); return s; };
+
+/* ---------- menu ---------- */
+$('burger').onclick = () => $('mmenu').classList.toggle('open');
+document.querySelectorAll('#mmenu a').forEach((a) => a.onclick = () => $('mmenu').classList.remove('open'));
+
+/* ---------- auth ---------- */
+function showUser(user) {
+  $('gate').classList.toggle('hidden', !!user);
+  $('app').classList.toggle('hidden', !user);
+  $('histCard').classList.toggle('hidden', !user);
+  $('userBox').classList.toggle('hidden', !user);
+  $('signinBtn').classList.toggle('hidden', !!user);
+  if (user) { $('avatar').onerror = () => { $('avatar').style.display = 'none'; }; $('avatar').src = user.picture || ''; $('uname').textContent = user.name || user.email; loadHistory(); }
+  else { $('result').classList.add('hidden'); }
+}
+async function onGoogle(resp) {
+  try { $('authErr').classList.add('hidden'); const { user } = await api('/api/auth/google', { method: 'POST', body: JSON.stringify({ credential: resp.credential }) }); showUser(user); }
+  catch (e) { $('authErr').textContent = e.message; $('authErr').classList.remove('hidden'); }
+}
+function showServices(s) {
+  if (!s) return;
+  $('svc').replaceChildren(
+    h('span', { class: s.news ? 'on' : '' }, 'Live news: ' + (s.news ? 'on' : 'off')),
+    h('span', { class: s.reference ? 'on' : '' }, 'Reference (Wikipedia): ' + (s.reference ? 'on' : 'off')),
+    h('span', { class: s.factCheck ? 'on' : '' }, 'Fact-check database: ' + (s.factCheck ? 'on' : 'optional, off')),
+    h('span', { class: s.ai ? 'on' : '' }, 'AI model: ' + (s.ai ? 'on' : 'optional, off')));
+}
+async function initAuth() {
+  try {
+    const [{ user }, cfg] = await Promise.all([api('/api/me'), api('/api/config')]);
+    showServices(cfg.services);
+    if (user) return showUser(user);
+    if (!cfg.googleClientId) { $('authErr').textContent = 'Server is missing GOOGLE_CLIENT_ID.'; $('authErr').classList.remove('hidden'); return; }
+    const wait = setInterval(() => {
+      if (window.google?.accounts?.id) {
+        clearInterval(wait);
+        google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: onGoogle });
+        google.accounts.id.renderButton($('gbtn'), { theme: 'filled_black', size: 'large', text: 'continue_with', shape: 'pill' });
+      }
+    }, 150);
+  } catch (e) { $('authErr').textContent = 'Cannot reach the server. ' + e.message; $('authErr').classList.remove('hidden'); }
+}
+$('logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); google.accounts?.id?.disableAutoSelect(); location.reload(); };
+
+/* ---------- tabs + input ---------- */
+document.querySelectorAll('.tab').forEach((t) => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
+  ['text', 'image', 'video'].forEach((k) => $('panel-' + k).classList.toggle('hidden', k !== t.dataset.tab));
+});
+$('input').addEventListener('input', () => $('count').textContent = $('input').value.length);
+document.querySelectorAll('.chip').forEach((c) => c.onclick = () => { $('input').value = EXAMPLES[c.dataset.ex]; $('input').dispatchEvent(new Event('input')); });
+$('clear').onclick = () => { $('input').value = ''; $('input').dispatchEvent(new Event('input')); $('result').classList.add('hidden'); $('err').classList.add('hidden'); };
+
+/* ---------- analyze ---------- */
+const STEPS = ['Reading the text and finding claims', 'Searching fact-checker databases', 'Matching against live news headlines', 'Calculating your Trust Score'];
+let stepTimer;
+function runSteps() {
+  $('steps').replaceChildren(...STEPS.map((t) => h('li', {}, h('span', { class: 'dot' }), t)));
+  const lis = [...$('steps').children]; let i = 0; lis[0].className = 'run';
+  stepTimer = setInterval(() => { if (i < lis.length - 1) { lis[i].className = 'done'; i++; lis[i].className = 'run'; } }, 1800);
+}
+function stopSteps() { clearInterval(stepTimer); [...$('steps').children].forEach((l) => l.className = 'done'); }
+
+$('go').onclick = async () => {
+  const text = $('input').value.trim();
+  $('err').classList.add('hidden'); $('result').classList.add('hidden');
+  if (text.length < 20) { $('err').textContent = 'Please paste at least a couple of sentences (20+ characters).'; $('err').classList.remove('hidden'); return; }
+  const btn = $('go'); btn.disabled = true; btn.lastChild.textContent = 'Checking…';
+  $('progress').classList.remove('hidden'); runSteps();
+  try {
+    const data = await api('/api/analyze', { method: 'POST', body: JSON.stringify({ text }) });
+    stopSteps(); setTimeout(() => $('progress').classList.add('hidden'), 400);
+    renderResult(data); loadHistory();
+  } catch (e) {
+    clearInterval(stepTimer); $('progress').classList.add('hidden');
+    if (e.status === 401) return showUser(null);
+    $('err').textContent = e.message; $('err').classList.remove('hidden');
+  } finally { btn.disabled = false; btn.lastChild.textContent = 'Check evidence'; }
+};
+
+/* ---------- render result ---------- */
+function gaugeSvg(score) {
+  const len = Math.PI * 80;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 200 110');
+  svg.innerHTML = `<path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="16" stroke-linecap="round"/>
+  <path id="arc" d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="${colorFor(score)}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${len}" style="transition:stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1)"/>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => svg.querySelector('#arc').style.strokeDashoffset = len * (1 - score / 100)));
+  return svg;
+}
+function countUp(el, to) { const t0 = performance.now(); (function f(t) { const p = Math.min(1, (t - t0) / 1200); el.textContent = Math.round(to * p); if (p < 1) requestAnimationFrame(f); })(t0); }
+
+function breakdownDropdown(d) {
+  const sc = d.scoring;
+  if (!sc?.factors?.length) return null;            // older saved checks have no breakdown
+  const rows = sc.factors.map((x) => h('tr', {}, h('td', {}, x.label), h('td', {}, x.points + ' / ' + x.max), h('td', {}, x.reason || '')));
+  const table = h('div', { class: 'tbl' }, h('table', { class: 'ft' },
+    h('tr', {}, h('th', {}, 'Factor'), h('th', {}, 'Points'), h('th', {}, 'Reason')), ...rows,
+    h('tr', { class: 'tot' }, h('td', {}, 'Total'), h('td', {}, d.trustScore + ' / 100'), h('td', {}, d.verdict + (d.verdict === 'Reliable' ? ': strong support for the central claim.' : d.verdict === 'Fake' ? ': very little support, or clear warning signs.' : ': not enough support to be sure.')))));
+  return h('details', { class: 'dd', open: '' },
+    h('summary', {}, 'How was this score calculated?', icon('chev')),
+    h('div', { class: 'body' }, table,
+      sc.limits?.length ? h('ul', { class: 'adj' }, sc.limits.map((l) => h('li', {}, l))) : null,
+      h('div', { class: 'rule' }, 'Rule: if 60% or more of a live news headline\'s key words appear in your text, the result counts as Reliable (score of at least 70), unless a fact-checker flagged it or the message uses chain-forward or scam wording.')));
+}
+
+function renderResult(d) {
+  const box = $('result'); box.replaceChildren(); currentId = d.id;
+  const numEl = h('b', {}, '0');
+  const gauge = h('div', { class: 'gauge' }, gaugeSvg(d.trustScore), h('div', { class: 'num' }, numEl, h('span', {}, 'Trust Score')));
+  countUp(numEl, d.trustScore);
+  box.append(h('div', { class: 'gauge-wrap' }, gauge, h('div', { style: 'flex:1;min-width:230px' },
+    h('span', { class: 'verdict v-' + d.verdict }, d.verdict),
+    h('p', { style: 'margin:0 0 8px;font-size:18px' }, d.summary || ''),
+    d.advice ? h('p', { class: 'muted', style: 'margin:0' }, '👉 ' + d.advice) : null)));
+
+  if (d.headlineMatch) {
+    const m = d.headlineMatch;
+    box.append(h('div', { class: 'hm' + (m.passed ? ' pass' : '') },
+      h('div', { class: 'muted' }, m.passed ? 'Matches a live news headline' : m.blocked ? 'Matches a news headline, but the 60% rule was not applied (chain-forward, scam or miracle-cure wording)' : 'Closest live news headline (60% needed to count)'),
+      h('a', { href: m.url, target: '_blank', rel: 'noopener noreferrer', style: 'text-decoration:none' }, h('strong', {}, m.title || '')),
+      h('div', { class: 'bar2' }, h('i', { style: 'width:' + m.percent + '%' }), h('em')),
+      h('div', { class: 'muted' }, h('span', { class: 'pc' }, m.percent + '% match'), (m.source ? ' · ' + m.source : ''))));
+  }
+  if (!d.evidenceAvailable) box.append(h('div', { class: 'err', style: 'background:rgba(245,158,11,.1);border-color:rgba(245,158,11,.4);color:#ffc86b' }, 'We searched ' + ((d.searched && d.searched.length) ? d.searched.join(', ') : 'news and fact-check sources') + ' but found nothing that matches. Very new, very old or very local stories can be missed, so this score mostly reflects how the text is written. Treat it with extra caution.'));
+  if (d.engine === 'basic') box.append(h('p', { class: 'muted' }, 'Basic mode: scored with rules plus fact-check and news lookups (no AI model).'));
+
+  const dd = breakdownDropdown(d); if (dd) box.append(dd);
+
+  if (d.reasons?.length) box.append(h('h4', {}, 'Why this score'), h('ul', { class: 'clean' }, d.reasons.map((r) => h('li', {}, r))));
+  if (d.redFlags?.length) box.append(h('h4', {}, 'Red flags in the writing'), h('div', { class: 'flags' }, d.redFlags.map((f) => h('span', { class: 'flag' }, f))));
+  if (d.claims?.length) box.append(h('h4', {}, 'Claims we checked'), ...d.claims.map((c) => h('div', { class: 'claim' }, h('span', { class: 'st st-' + c.status }, c.status), h('strong', {}, c.text), h('div', { class: 'muted', style: 'margin-top:4px' }, c.explanation || ''))));
+  if (d.factChecks?.length) box.append(h('h4', {}, 'Fact-checks found'), ...d.factChecks.map((f) => h('a', { class: 'src', href: f.url, target: '_blank', rel: 'noopener noreferrer' }, h('strong', {}, f.publisher + ': ' + (f.rating || 'reviewed')), h('div', { class: 'muted' }, f.claim))));
+  if (d.news?.length) box.append(h('h4', {}, 'Related live news'), ...d.news.map((n) => h('a', { class: 'src', href: n.url, target: '_blank', rel: 'noopener noreferrer' }, h('strong', {}, n.title), h('div', { class: 'muted' }, (n.source || '') + (n.publishedAt ? ' · ' + new Date(n.publishedAt).toLocaleDateString() : '')))));
+
+  if (d.references?.length) box.append(h('h4', {}, 'Reference articles'), ...d.references.map((r) => h('a', { class: 'src', href: r.url, target: '_blank', rel: 'noopener noreferrer' }, h('strong', {}, r.title), h('div', { class: 'muted' }, 'Wikipedia'))));
+
+  const shareText = `AIMFNA Trust Score: ${d.trustScore}/100 (${d.verdict}). Check before you forward!`;
+  let rating = 0;
+  const stars = h('div', { class: 'stars' }, [1, 2, 3, 4, 5].map((n) => h('button', { 'aria-label': n + ' stars', onclick: () => { rating = n; [...stars.children].forEach((b, i) => b.classList.toggle('on', i < n)); } }, '★')));
+  const note = h('span', { class: 'muted' });
+  box.append(h('h4', {}, 'Was this helpful?'), stars,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn ghost', onclick: async () => { if (navigator.share) { try { await navigator.share({ text: shareText }); } catch {} } else { await navigator.clipboard.writeText(shareText); note.textContent = 'Copied!'; } } }, 'Share verdict'),
+      h('button', { class: 'btn', onclick: async () => { if (!rating) { note.textContent = 'Pick a star rating first.'; return; } try { await api('/api/feedback', { method: 'POST', body: JSON.stringify({ analysisId: d.id, rating }) }); note.textContent = 'Thanks for your feedback!'; } catch (e) { note.textContent = e.message; } } }, 'Send feedback'),
+      note));
+  box.classList.remove('hidden'); box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ---------- history (with delete) ---------- */
+// two-step button: first click arms it ("Delete?"), second click within 3 seconds confirms
+function armButton(btn, idleNode, armedText, onConfirm) {
+  btn.replaceChildren(idleNode());
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    if (!btn.dataset.arm) {
+      btn.dataset.arm = '1'; btn.classList.add('armed'); btn.textContent = armedText;
+      setTimeout(() => { if (btn.isConnected && btn.dataset.arm) { delete btn.dataset.arm; btn.classList.remove('armed'); btn.replaceChildren(idleNode()); } }, 3000);
+      return;
+    }
+    delete btn.dataset.arm; btn.classList.remove('armed'); btn.replaceChildren(idleNode());
+    onConfirm();
+  };
+}
+async function loadHistory() {
+  try {
+    const { items } = await api('/api/history'); const box = $('history'); box.replaceChildren();
+    $('clearHist').classList.toggle('hidden', !items.length);
+    if (!items.length) return box.append(h('p', { class: 'muted' }, 'Nothing yet.'));
+    items.forEach((it) => {
+      const del = h('button', { class: 'icon-btn', 'aria-label': 'Delete this check', title: 'Delete this check' });
+      armButton(del, () => icon('trash'), 'Delete?', async () => {
+        try { await api('/api/history/' + encodeURIComponent(it.id), { method: 'DELETE' }); if (currentId === it.id) $('result').classList.add('hidden'); loadHistory(); } catch (e) { del.textContent = 'Failed'; }
+      });
+      box.append(h('div', { class: 'hist', onclick: () => renderResult({ id: it.id, ...it.result }) },
+        h('div', { class: 'sc', style: 'background:' + colorFor(it.trustScore) }, String(it.trustScore)),
+        h('div', { class: 't' }, h('div', {}, it.snippet), h('span', { class: 'muted' }, it.verdict + ' · ' + new Date(it.createdAt).toLocaleString())),
+        del));
+    });
+  } catch {}
+}
+armButton($('clearHist'), () => icon('trash'), 'Delete all?', async () => {
+  try { await api('/api/history', { method: 'DELETE' }); $('result').classList.add('hidden'); loadHistory(); } catch (e) { $('clearHist').textContent = 'Failed'; }
+});
+$('refreshHist').onclick = loadHistory;
+
+initAuth();
+</script>
+</body>
+</html>

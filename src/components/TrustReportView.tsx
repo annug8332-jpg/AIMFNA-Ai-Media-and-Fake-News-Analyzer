@@ -1,0 +1,553 @@
+import {
+  AlertTriangle,
+  Check,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  Share2,
+  Star,
+  Video as VideoIcon,
+} from 'lucide-react';
+import { useState } from 'react';
+import { submitAnalysisFeedback } from '../lib/firestoreStore';
+import type { ModalityKind, TrustReport } from '../types/analysis';
+import { TrustGauge, verdictTextClass } from './TrustGauge';
+
+interface TrustReportViewProps {
+  report: TrustReport;
+  uid: string | null;
+  savedRecordId: string | null;
+}
+
+function modalityIcon(m: ModalityKind) {
+  if (m === 'image') return <ImageIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
+  if (m === 'video') return <VideoIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
+  return <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
+}
+
+function claimStatusClass(status: string): string {
+  if (status === 'supported') return 'text-emerald-600 dark:text-emerald-400';
+  if (status === 'false') return 'text-red-600 dark:text-red-400';
+  if (status === 'disputed') return 'text-amber-600 dark:text-amber-400';
+  return 'text-slate-600 dark:text-slate-400';
+}
+
+function verdictBannerClass(verdict: TrustReport['verdict']): string {
+  if (verdict === 'Fake') {
+    return 'border-red-200/90 dark:border-red-500/25 bg-gradient-to-br from-red-50/90 via-rose-50/50 to-white dark:from-red-950/35 dark:via-[#111827] dark:to-[#0C1220]';
+  }
+  if (verdict === 'Doubtful') {
+    return 'border-amber-200/90 dark:border-amber-500/25 bg-gradient-to-br from-amber-50/90 via-orange-50/40 to-white dark:from-amber-950/30 dark:via-[#111827] dark:to-[#0C1220]';
+  }
+  return 'border-emerald-200/90 dark:border-emerald-500/25 bg-gradient-to-br from-emerald-50/90 via-cyan-50/45 to-white dark:from-emerald-950/30 dark:via-[#111827] dark:to-[#0C1220]';
+}
+
+export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewProps) {
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [showAllNews, setShowAllNews] = useState(false);
+
+  const newsSources = report.sources.filter((s) => s.kind === 'news');
+  const otherSources = report.sources.filter((s) => s.kind !== 'news');
+  const visibleNews = showAllNews ? newsSources : newsSources.slice(0, 5);
+
+  const handleShare = async () => {
+    const summaryText = `AIMFNA Trust Score: ${report.trustScore}/100 (${report.verdict}) — ${report.summary}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ text: summaryText });
+        return;
+      } catch {
+        // Fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSubmitFeedback = async () => {
+    if (!rating) {
+      setFeedbackMsg('Select a star rating first.');
+      return;
+    }
+    if (!uid || !savedRecordId) {
+      setFeedbackMsg('Sign in to save feedback on this report.');
+      return;
+    }
+    setSubmittingFeedback(true);
+    setFeedbackMsg(null);
+    try {
+      await submitAnalysisFeedback(uid, savedRecordId, rating, comment);
+      setFeedbackMsg('Feedback saved. Thank you for helping calibrate AIMFNA.');
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Failed to save feedback.');
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
+  return (
+    <article className="border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 rounded-2xl p-6 sm:p-8 space-y-8 shadow-lg shadow-slate-900/5 dark:shadow-black/30 transition-colors">
+      {/* Header Summary + Consolidated Gauge */}
+      <div className={`flex flex-col md:flex-row items-center md:items-start gap-6 p-5 sm:p-6 rounded-xl border ${verdictBannerClass(report.verdict)}`}>
+        <TrustGauge
+          score={report.trustScore}
+          verdict={report.verdict}
+          label="Consolidated Score"
+        />
+
+        <div className="flex-1 space-y-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+            <span className={`font-bold uppercase tracking-wider ${verdictTextClass(report.verdict)}`}>
+              {report.verdict}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>Modalities: {report.modalities.join(' + ')}</span>
+            {report.tone && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Tone: {report.tone}</span>
+              </>
+            )}
+          </div>
+
+          <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug">
+            {report.summary}
+          </h3>
+
+          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+            <span className="font-semibold text-slate-900 dark:text-white">Recommended action: </span>
+            {report.advice}
+          </p>
+
+          {!report.evidenceAvailable && (
+            <div className="flex items-start gap-2.5 p-3 rounded-lg border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                No matching external news, fact-check, or reference article was found. This score relies primarily on forensic media and linguistic inspection—treat uncorroborated claims with extra caution.
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Per-Modality Breakdown */}
+      {report.modalityReports.length > 0 && (
+        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-4">
+          <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+            Modality Authenticity Breakdown
+          </h4>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {report.modalityReports.map((mod) => (
+              <div
+                key={mod.modality}
+                className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white capitalize">
+                    {modalityIcon(mod.modality)}
+                    <span>{mod.modality}</span>
+                  </div>
+                  <div className="text-sm font-mono font-bold tabular-nums">
+                    <span className={verdictTextClass(mod.verdict)}>{mod.score}</span>
+                    <span className="text-slate-500"> / 100</span>
+                  </div>
+                </div>
+
+                <div className="text-xs text-slate-600 dark:text-slate-400">
+                  <span>Verdict: </span>
+                  <span className={`font-semibold ${verdictTextClass(mod.verdict)}`}>
+                    {mod.verdict}
+                  </span>
+                  {mod.isAiGenerated && (
+                    <>
+                      <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
+                      <span className="text-red-600 dark:text-red-400 font-medium">AI-Generated Cues</span>
+                    </>
+                  )}
+                  {mod.isManipulated && (
+                    <>
+                      <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
+                      <span className="text-red-600 dark:text-red-400 font-medium">Edited / Manipulated</span>
+                    </>
+                  )}
+                </div>
+
+                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                  {mod.summary}
+                </p>
+
+                {mod.indicators.length > 0 && (
+                  <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-400 list-disc pl-4">
+                    {mod.indicators.slice(0, 4).map((ind) => (
+                      <li key={ind}>{ind}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {mod.extractedText && (
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400">
+                    <span className="font-semibold text-slate-800 dark:text-slate-300">
+                      Extracted OCR / Transcript:{' '}
+                    </span>
+                    <span className="italic">{mod.extractedText.slice(0, 180)}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Live Headline Match Meter */}
+      {report.headlineMatch && (
+        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-2.5">
+          <div className="flex items-center justify-between gap-4 text-xs sm:text-sm">
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              {report.headlineMatch.passed
+                ? 'Live Headline Match'
+                : 'Closest Live News Headline'}
+            </span>
+            <span
+              className={`font-mono font-bold tabular-nums ${
+                report.headlineMatch.passed
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {report.headlineMatch.percent}% match
+            </span>
+          </div>
+
+          <div className="relative h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full rounded-full ${
+                report.headlineMatch.passed ? 'bg-emerald-500' : 'bg-blue-500'
+              }`}
+              style={{ width: `${Math.min(100, report.headlineMatch.percent)}%` }}
+            />
+          </div>
+
+          <a
+            href={report.headlineMatch.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-blue-600 dark:text-blue-400 hover:underline"
+          >
+            <span>
+              {report.headlineMatch.title}
+              {report.headlineMatch.source ? ` (${report.headlineMatch.source})` : ''}
+            </span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+          </a>
+        </section>
+      )}
+
+      {/* 4-Factor Scoring Rubric Table */}
+      <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-4">
+        <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+          4-Factor Scoring Breakdown
+        </h4>
+
+        <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+          <table className="w-full text-left text-sm border-collapse min-w-[520px]">
+            <thead>
+              <tr className="bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                <th className="py-2.5 px-4 font-semibold">Factor</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Points</th>
+                <th className="py-2.5 px-4 font-semibold">Rationale</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
+              {report.factors.map((f) => (
+                <tr key={f.key}>
+                  <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                    {f.label}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                    {f.points} / {f.max}
+                  </td>
+                  <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{f.reason}</td>
+                </tr>
+              ))}
+              <tr className="bg-slate-100/80 dark:bg-slate-900/60 font-semibold text-slate-900 dark:text-white">
+                <td className="py-2.5 px-4">Consolidated Trust Score</td>
+                <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                  {report.trustScore} / 100
+                </td>
+                <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300 font-normal">
+                  Verdict: {report.verdict}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {report.limits.length > 0 && (
+          <ul className="space-y-1.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-lg p-3.5 list-disc pl-7">
+            {report.limits.map((lim) => (
+              <li key={lim}>{lim}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Reasons & Red Flags */}
+      {(report.reasons.length > 0 || report.redFlags.length > 0) && (
+        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+          {report.reasons.length > 0 && (
+            <div className="space-y-2.5">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                Key Findings
+              </h4>
+              <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300 list-disc pl-5">
+                {report.reasons.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {report.redFlags.length > 0 && (
+            <div className="space-y-2.5">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                Warning Signals Detected
+              </h4>
+              <ul className="space-y-1.5 text-sm text-red-700 dark:text-red-300 list-disc pl-5">
+                {report.redFlags.map((flag) => (
+                  <li key={flag}>{flag}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Claims Verified */}
+      {report.claims.length > 0 && (
+        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-3">
+          <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+            Claims Checked
+          </h4>
+          <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-[#090D16]">
+            {report.claims.map((c, idx) => (
+              <div key={`${c.text}-${idx}`} className="p-3.5 space-y-1">
+                <div className="flex flex-wrap items-baseline gap-2 text-sm">
+                  <span className={`text-xs font-bold uppercase tracking-wide ${claimStatusClass(c.status)}`}>
+                    {c.status}
+                  </span>
+                  <span className="text-slate-400 dark:text-slate-600">·</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">{c.text}</span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">{c.explanation}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Dedicated Google News Coverage Section */}
+      <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+              Google News Coverage
+            </h4>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Ranked articles across India, US, and UK editions plus targeted fact-check queries
+            </p>
+          </div>
+          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+            {newsSources.length} {newsSources.length === 1 ? 'article' : 'articles'}
+          </span>
+        </div>
+
+        {newsSources.length === 0 ? (
+          <div className="border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-[#090D16] p-4 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+            No matching Google News articles were found across India, US, or UK editions for this submission.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-[#090D16]">
+              {visibleNews.map((src, idx) => {
+                const isDebunk = Boolean(src.rating && /debunk|fact-check/i.test(src.rating));
+                const pctMatch = src.rating?.match(/^(\d+)%/);
+                const isStrongMatch = pctMatch ? Number(pctMatch[1]) >= 60 : false;
+
+                return (
+                  <a
+                    key={`${src.url}-${idx}`}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-start justify-between gap-4 p-3.5 hover:bg-slate-100 dark:hover:bg-slate-900/80 transition-colors"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500 pt-0.5 shrink-0">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                          <span className="font-medium text-slate-700 dark:text-slate-300">{src.source}</span>
+                          {src.publishedAt && (
+                            <>
+                              <span className="text-slate-400 dark:text-slate-600" aria-hidden="true">·</span>
+                              <span className="tabular-nums">
+                                {new Date(src.publishedAt).toLocaleDateString()}
+                              </span>
+                            </>
+                          )}
+                          {src.rating && (
+                            <>
+                              <span className="text-slate-400 dark:text-slate-600" aria-hidden="true">·</span>
+                              <span
+                                className={`font-semibold tabular-nums ${
+                                  isDebunk
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : isStrongMatch
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-blue-600 dark:text-blue-400'
+                                }`}
+                              >
+                                {src.rating}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100 leading-snug">
+                          {src.title}
+                        </p>
+                      </div>
+                    </div>
+                    <ExternalLink className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 mt-1" />
+                  </a>
+                );
+              })}
+            </div>
+
+            {newsSources.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setShowAllNews((prev) => !prev)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600 rounded-lg transition-colors cursor-pointer"
+              >
+                {showAllNews
+                  ? 'Show top 5 news articles'
+                  : `Show all ${newsSources.length} news articles`}
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Web, Fact-Checks & References */}
+      {otherSources.length > 0 && (
+        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-3">
+          <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+            Web, Fact-Checks &amp; References
+          </h4>
+          <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-[#090D16]">
+            {otherSources.map((src, idx) => (
+              <a
+                key={`${src.url}-${idx}`}
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-start justify-between gap-4 p-3.5 hover:bg-slate-100 dark:hover:bg-slate-900/80 transition-colors"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs text-slate-600 dark:text-slate-400">
+                    <span className="uppercase font-semibold text-blue-600 dark:text-blue-400">{src.kind}</span>
+                    <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
+                    <span>{src.source}</span>
+                    {src.rating && (
+                      <>
+                        <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
+                        <span className="text-slate-800 dark:text-slate-200 font-medium">{src.rating}</span>
+                      </>
+                    )}
+                    {src.publishedAt && (
+                      <>
+                        <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
+                        <span className="tabular-nums">
+                          {new Date(src.publishedAt).toLocaleDateString()}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{src.title}</p>
+                </div>
+                <ExternalLink className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 mt-1" />
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Feedback & Share */}
+      <section className="border-t border-slate-200 dark:border-slate-800 pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-2.5 flex-1">
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">Rate accuracy:</span>
+            <div className="flex items-center gap-1" role="group" aria-label="Star rating">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setRating(star)}
+                  aria-label={`${star} star${star > 1 ? 's' : ''}`}
+                  className="p-1 cursor-pointer"
+                >
+                  <Star
+                    className={`w-5 h-5 transition-colors ${
+                      star <= rating
+                        ? 'fill-amber-400 text-amber-400'
+                        : 'text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              maxLength={500}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Optional note or correction…"
+              className="flex-1 min-w-[200px] px-3 py-1.5 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+            />
+            <button
+              type="button"
+              disabled={submittingFeedback}
+              onClick={handleSubmitFeedback}
+              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+            >
+              {submittingFeedback ? 'Saving…' : 'Submit feedback'}
+            </button>
+          </div>
+          {feedbackMsg && <p className="text-xs text-slate-600 dark:text-slate-400">{feedbackMsg}</p>}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleShare}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 rounded-lg transition-colors self-start sm:self-end shrink-0 cursor-pointer"
+        >
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+          <span>{copied ? 'Copied summary' : 'Share report'}</span>
+        </button>
+      </section>
+    </article>
+  );
+}
