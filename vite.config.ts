@@ -35,6 +35,37 @@ export default defineConfig(() => {
         '@': path.resolve(rootDir, '.'),
       },
     },
+    build: {
+      chunkSizeWarningLimit: 600,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'firebase-firestore',
+                test: /node_modules[\\/](@firebase[\\/]firestore|firebase[\\/]firestore)/,
+                priority: 30,
+              },
+              {
+                name: 'firebase-core',
+                test: /node_modules[\\/](@firebase|firebase)/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-motion',
+                test: /node_modules[\\/](motion|framer-motion)/,
+                priority: 15,
+              },
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](react|react-dom|scheduler|lucide-react)/,
+                priority: 10,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
