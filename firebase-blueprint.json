@@ -14,6 +14,12 @@
           "type": "string",
           "maxLength": 120
         },
+        "nickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9 _-]+$"
+        },
         "email": {
           "type": "string",
           "format": "email",

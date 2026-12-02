@@ -1,13 +1,15 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { FileCheck2, Image as ImageIcon, ShieldCheck, Video as VideoIcon } from 'lucide-react';
+import { motion, MotionConfig } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { AnalyzerWorkbench } from './components/AnalyzerWorkbench';
-import { GoogleIcon } from './components/GoogleIcon';
+import { AuthModal } from './components/AuthModal';
 import { Header } from './components/Header';
 import { HistoryPanel } from './components/HistoryPanel';
 import { MethodologySection } from './components/MethodologySection';
+import { NicknameModal } from './components/NicknameModal';
 import { TrustReportView } from './components/TrustReportView';
-import { auth, signInWithGoogle, signOutUser, testConnection } from './lib/firebase';
+import { auth, reloadCurrentUser, signOutUser, testConnection } from './lib/firebase';
 import {
   clearUserAnalyses,
   deleteUserAnalysis,
@@ -31,14 +33,19 @@ export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [verificationTick, setVerificationTick] = useState(0);
+
+  const [nickname, setNickname] = useState<string | null>(null);
+  const [nicknameModalOpen, setNicknameModalOpen] = useState(false);
+  const skippedNicknameUidRef = useRef<string | null>(null);
 
   const [historyItems, setHistoryItems] = useState<SavedAnalysisRecord[]>([]);
   const [activeReport, setActiveReport] = useState<TrustReport | null>(null);
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
 
   const reportSectionRef = useRef<HTMLDivElement>(null);
+  const isEmailVerified = Boolean(user?.emailVerified || (verificationTick > 0 && auth.currentUser?.emailVerified));
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -49,55 +56,95 @@ export default function App() {
     }
   }, [theme]);
 
+  const syncVerifiedProfile = async (verifiedUser: User) => {
+    const profile = await ensureUserProfile(verifiedUser);
+    setNickname(profile.nickname);
+    if (!profile.nickname && skippedNicknameUidRef.current !== verifiedUser.uid) {
+      setNicknameModalOpen(true);
+    }
+  };
+
   useEffect(() => {
     testConnection();
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
-      if (nextUser) {
+      if (nextUser && nextUser.emailVerified) {
         try {
-          await ensureUserProfile(nextUser);
+          await syncVerifiedProfile(nextUser);
         } catch (err) {
           console.error('Failed to sync profile:', err);
         }
+      } else if (!nextUser) {
+        setHistoryItems([]);
+        setActiveSavedId(null);
+        setVerificationTick(0);
+        setNickname(null);
+        setNicknameModalOpen(false);
+        skippedNicknameUidRef.current = null;
       } else {
         setHistoryItems([]);
         setActiveSavedId(null);
+        setNickname(null);
       }
     });
     return () => unsub();
   }, []);
 
+  // Re-check verification status automatically when returning to the tab after clicking email link
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!user || isEmailVerified) return;
+    const onFocus = async () => {
+      try {
+        const reloaded = await reloadCurrentUser();
+        if (reloaded?.emailVerified) {
+          await syncVerifiedProfile(reloaded);
+          setVerificationTick((n) => n + 1);
+          setAuthModalOpen(false);
+        }
+      } catch {
+        // ignore transient errors on focus
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [user, isEmailVerified]);
+
+  useEffect(() => {
+    if (!authReady || !user || !isEmailVerified) return;
     const unsub = subscribeUserAnalyses(
       user.uid,
       (items) => setHistoryItems(items),
       (err) => console.error('History subscription error:', err.message),
     );
     return () => unsub();
-  }, [authReady, user]);
+  }, [authReady, user, isEmailVerified, verificationTick]);
 
-  const handleSignIn = async () => {
-    setAuthError(null);
-    setAuthBusy(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError(msg);
+  const openAuthModal = () => {
+    setAuthModalOpen(true);
+  };
+
+  const handleVerified = async () => {
+    const current = auth.currentUser;
+    if (current && current.emailVerified) {
+      try {
+        await syncVerifiedProfile(current);
+      } catch (err) {
+        console.error('Failed to sync profile:', err);
       }
-    } finally {
-      setAuthBusy(false);
+      setUser(current);
+      setVerificationTick((n) => n + 1);
     }
   };
 
   const handleSignOut = async () => {
-    setAuthError(null);
     await signOutUser();
     setActiveReport(null);
     setActiveSavedId(null);
+    setVerificationTick(0);
+    setNickname(null);
+    setNicknameModalOpen(false);
+    skippedNicknameUidRef.current = null;
   };
 
   const handleReportComplete = async (report: TrustReport) => {
@@ -107,7 +154,7 @@ export default function App() {
       reportSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 100);
 
-    if (user) {
+    if (user && (user.emailVerified || auth.currentUser?.emailVerified)) {
       try {
         const savedId = await saveAnalysisReport(user.uid, report);
         setActiveSavedId(savedId);
@@ -167,218 +214,279 @@ export default function App() {
   };
 
   return (
-    <div id="top" className="min-h-screen flex flex-col aimfna-canvas-wash text-slate-900 dark:text-slate-100 transition-colors">
-      <Header
-        user={user}
-        authBusy={authBusy}
-        theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-        onSignIn={handleSignIn}
-        onSignOut={handleSignOut}
-      />
-
-      <main className="flex-1 max-w-[1200px] w-full mx-auto px-5 sm:px-8 py-10 sm:py-14 space-y-20 sm:space-y-24">
-        {/* Hero Section */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center pt-2">
-          <div className="lg:col-span-6 space-y-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
-              AI Media &amp; News Verification
-            </p>
-            <h1
-              className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight leading-[1.06]"
-              style={{ textWrap: 'balance' }}
-            >
-              Verify{' '}
-              <span className="bg-gradient-to-r from-blue-600 via-cyan-600 to-indigo-600 dark:from-blue-400 dark:via-cyan-300 dark:to-indigo-400 bg-clip-text text-transparent">
-                news, images &amp; video
-              </span>{' '}
-              before you share.
-            </h1>
-            <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300/90 max-w-lg leading-relaxed">
-              Check article links, claims, screenshots, and video clips in seconds with Gemini forensics and live Google News cross-checking.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <a
-                href="#analyzer"
-                className="inline-flex items-center justify-center px-6 py-3 text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 rounded-xl transition-colors"
-              >
-                Start Analyzing
-              </a>
-              <a
-                href="#methodology"
-                className="inline-flex items-center justify-center px-5 py-3 text-sm font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white/70 dark:bg-slate-900/60 rounded-xl transition-colors"
-              >
-                How scoring works
-              </a>
-            </div>
-          </div>
-
-          <div className="lg:col-span-6">
-            <div className="relative h-72 sm:h-80 lg:h-[380px] rounded-2xl overflow-hidden border border-slate-200/90 dark:border-slate-700/80 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 shadow-xl shadow-blue-950/10 dark:shadow-black/40">
-              <img
-                src="/src/assets/images/hero_forensics_studio_1796048510508.jpg"
-                alt="Multimodal digital newsroom forensic verification desk"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent"
-              />
-              <div className="absolute inset-x-0 bottom-0 p-6">
-                <p className="text-xs font-medium text-cyan-300 tracking-wide">
-                  Real-Time Multimodal Engine · IN · US · UK News Editions
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Auth Prompt Banner when signed out */}
-        {authReady && !user && (
-          <section className="border border-blue-200 dark:border-blue-500/35 bg-gradient-to-r from-blue-50 via-indigo-50/75 to-cyan-50/75 dark:from-blue-950/40 dark:via-[#111827]/95 dark:to-cyan-950/35 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-            <div className="space-y-1.5">
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                <span>Sign in with Google to run analyses</span>
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-300">
-                Unlock live Gemini verification and save your Trust Reports privately.
-              </p>
-              {authError && <p className="text-xs text-red-600 dark:text-red-400 pt-1">{authError}</p>}
-            </div>
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleSignIn}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 dark:border-transparent hover:bg-slate-100 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <GoogleIcon className="w-4 h-4 shrink-0" />
-              <span>{authBusy ? 'Signing in…' : 'Continue with Google'}</span>
-            </button>
-          </section>
-        )}
-
-        {/* Primary Analyzer Stage (Full-width airy stage) */}
-        <section className="max-w-4xl mx-auto w-full space-y-8">
-          <AnalyzerWorkbench
-            isSignedIn={Boolean(user)}
-            onRequireSignIn={handleSignIn}
-            onReportComplete={handleReportComplete}
-          />
-
-          <div ref={reportSectionRef}>
-            {activeReport && (
-              <TrustReportView
-                key={activeReport.id}
-                report={activeReport}
-                uid={user?.uid || null}
-                savedRecordId={activeSavedId}
-              />
-            )}
-          </div>
-        </section>
-
-        {/* 3-Card Feature Showcase */}
-        <section className="space-y-8">
-          <div className="max-w-xl space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
-              Capabilities
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
-              Three verification layers in one workflow
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="group rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 hover:border-blue-400/70 dark:hover:border-blue-500/50 transition-colors">
-              <div className="relative h-48 overflow-hidden bg-gradient-to-br from-slate-900 via-blue-950 to-cyan-950">
-                <img
-                  src="/src/assets/images/modality_text_news_1796048511855.jpg"
-                  alt="Editorial news article verification and headline matching"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent"
-                />
-                <div className="absolute inset-x-0 bottom-0 p-5 flex items-center gap-2.5 text-white">
-                  <FileCheck2 className="w-4 h-4 text-cyan-300 shrink-0" />
-                  <h3 className="text-base font-bold tracking-tight">Text &amp; News URLs</h3>
-                </div>
-              </div>
-              <p className="p-5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Auto-fetch article links or match claims across India, US, and UK news editions.
-              </p>
-            </div>
-
-            <div className="group rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 hover:border-blue-400/70 dark:hover:border-blue-500/50 transition-colors">
-              <div className="relative h-48 overflow-hidden bg-gradient-to-br from-slate-900 via-indigo-950 to-blue-950">
-                <img
-                  src="/src/assets/images/modality_image_lens_1796048511612.jpg"
-                  alt="Digital image forensics lens inspecting pixel patterns"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent"
-                />
-                <div className="absolute inset-x-0 bottom-0 p-5 flex items-center gap-2.5 text-white">
-                  <ImageIcon className="w-4 h-4 text-blue-300 shrink-0" />
-                  <h3 className="text-base font-bold tracking-tight">Image Forensics</h3>
-                </div>
-              </div>
-              <p className="p-5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Drop or paste screenshots to detect AI generation cues, splicing, and OCR claims.
-              </p>
-            </div>
-
-            <div className="group rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 hover:border-blue-400/70 dark:hover:border-blue-500/50 transition-colors">
-              <div className="relative h-48 overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950">
-                <img
-                  src="/src/assets/images/modality_video_reel_1796048512485.jpg"
-                  alt="Video timeline inspection for deepfake detection"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent"
-                />
-                <div className="absolute inset-x-0 bottom-0 p-5 flex items-center gap-2.5 text-white">
-                  <VideoIcon className="w-4 h-4 text-emerald-300 shrink-0" />
-                  <h3 className="text-base font-bold tracking-tight">Video Inspection</h3>
-                </div>
-              </div>
-              <p className="p-5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Inspect clips for synthetic motion, lip-sync drift, and spoken transcript accuracy.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Saved Checks Section (Full-width airy grid instead of cramped sidebar) */}
-        <HistoryPanel
-          items={historyItems}
-          activeId={activeSavedId}
-          isSignedIn={Boolean(user)}
-          onSelect={handleSelectHistory}
-          onDelete={handleDeleteHistory}
-          onClearAll={handleClearHistory}
+    <MotionConfig reducedMotion="user">
+      <div id="top" className="min-h-screen flex flex-col aimfna-canvas-wash text-slate-900 dark:text-slate-100 overflow-x-clip">
+        <Header
+          user={user}
+          nickname={nickname}
+          isEmailVerified={isEmailVerified}
+          theme={theme}
+          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          onOpenAuthModal={openAuthModal}
+          onEditNickname={() => setNicknameModalOpen(true)}
+          onSignOut={handleSignOut}
         />
 
-        <MethodologySection />
-      </main>
+        <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-8 pt-6 pb-16 sm:pt-9 sm:pb-24 space-y-16 sm:space-y-24">
+          {/* Compact Hero + First-Screen Workbench Stage with ambient radial glows */}
+          <div className="relative space-y-7 sm:space-y-9">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-12 left-1/2 -translate-x-1/2 w-[92%] max-w-[960px] h-72 rounded-full bg-gradient-to-r from-blue-600/14 via-cyan-500/12 to-indigo-600/14 dark:from-blue-600/22 dark:via-cyan-500/16 dark:to-indigo-600/20 blur-3xl -z-10"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-64 left-1/2 -translate-x-1/2 w-[85%] max-w-[880px] h-80 rounded-full bg-gradient-to-tr from-cyan-500/10 via-blue-600/10 to-indigo-500/10 dark:from-cyan-500/14 dark:via-blue-600/16 dark:to-indigo-500/12 blur-3xl -z-10"
+            />
 
-      <footer className="border-t border-slate-200 dark:border-slate-800/80 py-8 px-5 sm:px-8 text-xs text-slate-500">
-        <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span>AIMFNA — AI Media &amp; Fake News Analyzer</span>
-          <span>Decision-support guidance only. Always verify critical claims with primary official sources.</span>
-        </div>
-      </footer>
-    </div>
+            <section className="max-w-[960px] mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+              <div className="lg:col-span-8 space-y-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600 dark:text-cyan-400">
+                  AI Media &amp; News Verification
+                </p>
+                <h1
+                  className="text-3xl sm:text-4xl lg:text-[2.85rem] font-extrabold text-slate-900 dark:text-white tracking-tight leading-[1.06]"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Verify{' '}
+                  <span className="bg-gradient-to-r from-blue-600 via-cyan-500 to-indigo-600 dark:from-blue-400 dark:via-cyan-300 dark:to-indigo-400 bg-clip-text text-transparent">
+                    news, images &amp; video
+                  </span>{' '}
+                  before you share.
+                </h1>
+                <p className="text-[15px] sm:text-base text-slate-600 dark:text-slate-300/90 max-w-2xl leading-relaxed">
+                  Check article links, claims, screenshots, and video clips in seconds with Gemini forensics and live Google News cross-checking.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <span className="inline-flex items-center px-3.5 py-1 rounded-full text-[13px] font-medium bg-white/85 dark:bg-slate-900/75 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-white/10 backdrop-blur-sm">
+                    Text · Image · Video
+                  </span>
+                  <span className="inline-flex items-center px-3.5 py-1 rounded-full text-[13px] font-medium bg-white/85 dark:bg-slate-900/75 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-white/10 backdrop-blur-sm">
+                    Live news cross-check
+                  </span>
+                  <span className="inline-flex items-center px-3.5 py-1 rounded-full text-[13px] font-medium bg-white/85 dark:bg-slate-900/75 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-white/10 backdrop-blur-sm">
+                    Media is not stored
+                  </span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-4">
+                <div className="relative h-36 sm:h-44 lg:h-48 rounded-[20px] overflow-hidden border border-slate-200/90 dark:border-white/10 bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 shadow-[0_18px_40px_-14px_rgba(37,99,235,0.22)] dark:shadow-[0_20px_48px_-14px_rgba(0,0,0,0.7)]">
+                  <img
+                    src="/src/assets/images/hero_forensics_studio_1796048510508.jpg"
+                    alt="Multimodal digital newsroom forensic verification desk"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 p-3.5">
+                    <p className="text-xs font-medium text-cyan-300 tracking-wide">
+                      IN · US · UK News Editions
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Primary Analyzer Stage (Wider ~960px centered card visible on first screen) */}
+            <section className="max-w-[960px] mx-auto w-full space-y-8">
+              <AnalyzerWorkbench
+                isSignedIn={Boolean(user)}
+                isEmailVerified={isEmailVerified}
+                greetingName={
+                  user
+                    ? nickname || user.displayName || user.email?.split('@')[0] || null
+                    : null
+                }
+                onRequireSignIn={openAuthModal}
+                onRequireVerification={openAuthModal}
+                onReportComplete={handleReportComplete}
+              />
+
+              <div ref={reportSectionRef}>
+                {activeReport && (
+                  <TrustReportView
+                    key={activeReport.id}
+                    report={activeReport}
+                    uid={user?.uid || null}
+                    isEmailVerified={isEmailVerified}
+                    savedRecordId={activeSavedId}
+                  />
+                )}
+              </div>
+            </section>
+          </div>
+
+          {/* Capabilities Icon Cards */}
+          <motion.section
+            initial={{ opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-8"
+          >
+            <div className="max-w-xl space-y-2.5">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600 dark:text-cyan-400">
+                Capabilities
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                Three verification layers in one workflow
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="aimfna-card aimfna-card-interactive p-6 sm:p-7 space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-blue-600/25">
+                  <FileCheck2 className="w-6 h-6" strokeWidth={1.75} />
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    Text &amp; News URLs
+                  </h3>
+                  <p className="text-[15px] text-slate-600 dark:text-slate-300/85 leading-relaxed">
+                    Auto-fetch article links or match claims across India, US, and UK news editions.
+                  </p>
+                </div>
+              </div>
+
+              <div className="aimfna-card aimfna-card-interactive p-6 sm:p-7 space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-600/25">
+                  <ImageIcon className="w-6 h-6" strokeWidth={1.75} />
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    Image Forensics
+                  </h3>
+                  <p className="text-[15px] text-slate-600 dark:text-slate-300/85 leading-relaxed">
+                    Drop or paste screenshots to detect AI generation cues, splicing, and OCR claims.
+                  </p>
+                </div>
+              </div>
+
+              <div className="aimfna-card aimfna-card-interactive p-6 sm:p-7 space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-md shadow-cyan-500/25">
+                  <VideoIcon className="w-6 h-6" strokeWidth={1.75} />
+                </div>
+                <div className="space-y-2">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    Video Inspection
+                  </h3>
+                  <p className="text-[15px] text-slate-600 dark:text-slate-300/85 leading-relaxed">
+                    Inspect clips for synthetic motion, lip-sync drift, and spoken transcript accuracy.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </motion.section>
+
+          {/* Saved Checks Section */}
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.12 }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <HistoryPanel
+              items={historyItems}
+              activeId={activeSavedId}
+              isSignedIn={Boolean(user)}
+              isEmailVerified={isEmailVerified}
+              onRequireVerification={openAuthModal}
+              onSelect={handleSelectHistory}
+              onDelete={handleDeleteHistory}
+              onClearAll={handleClearHistory}
+            />
+          </motion.div>
+
+          {/* Methodology & FAQ Sections */}
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.1 }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <MethodologySection />
+          </motion.div>
+        </main>
+
+        <footer className="border-t border-slate-200/80 dark:border-white/[0.08] bg-white/55 dark:bg-[#070B14]/70 backdrop-blur-md py-12 px-4 sm:px-8">
+          <div className="max-w-[1200px] mx-auto grid grid-cols-1 md:grid-cols-12 gap-8 text-sm text-slate-600 dark:text-slate-400">
+            <div className="md:col-span-5 space-y-3">
+              <div className="flex items-center gap-2.5 text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+                <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center text-white">
+                  <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <span>AIMFNA</span>
+              </div>
+              <p className="text-[15px] text-slate-600 dark:text-slate-400 leading-relaxed max-w-sm">
+                Real-time AI media and fake news analyzer combining multimodal forensic inspection with live news cross-checking.
+              </p>
+            </div>
+
+            <div className="md:col-span-3 space-y-2.5">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-900 dark:text-slate-200">
+                Navigation
+              </p>
+              <ul className="space-y-2 text-sm">
+                <li>
+                  <a href="#analyzer" className="hover:text-blue-600 dark:hover:text-cyan-300 transition-colors">
+                    Analyzer Workbench
+                  </a>
+                </li>
+                <li>
+                  <a href="#methodology" className="hover:text-blue-600 dark:hover:text-cyan-300 transition-colors">
+                    Scoring Methodology
+                  </a>
+                </li>
+                <li>
+                  <a href="#history" className="hover:text-blue-600 dark:hover:text-cyan-300 transition-colors">
+                    Saved Checks
+                  </a>
+                </li>
+                <li>
+                  <a href="#faq" className="hover:text-blue-600 dark:hover:text-cyan-300 transition-colors">
+                    Common Questions
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            <div className="md:col-span-4 space-y-2.5">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-900 dark:text-slate-200">
+                Disclaimer
+              </p>
+              <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                Trust Scores (5–95) are provided for decision support only. Media uploads are analyzed in memory and never stored—always verify critical claims with primary official sources.
+              </p>
+            </div>
+          </div>
+        </footer>
+
+        <AuthModal
+          open={authModalOpen}
+          user={user}
+          onClose={() => setAuthModalOpen(false)}
+          onVerified={handleVerified}
+        />
+
+        <NicknameModal
+          open={nicknameModalOpen}
+          user={user}
+          currentNickname={nickname}
+          onSaved={(saved) => {
+            setNickname(saved);
+            setNicknameModalOpen(false);
+          }}
+          onSkip={() => {
+            if (user) skippedNicknameUidRef.current = user.uid;
+            setNicknameModalOpen(false);
+          }}
+        />
+      </div>
+    </MotionConfig>
   );
 }

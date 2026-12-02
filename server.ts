@@ -4,7 +4,6 @@ import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { analyzeMultimodalStream, formatGeminiError } from './server/analyzer.ts';
 import { fetchNewsArticleFromUrl } from './server/urlFetcher.ts';
 import { buildProjectZipBuffer } from './server/zipExport.ts';
 import type { StreamProgressEvent } from './src/types/analysis.ts';
@@ -76,7 +75,7 @@ function checkBearerPresent(
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   const idToken = match?.[1]?.trim();
   if (!idToken) {
-    res.status(401).json({ error: 'Please sign in with Google before running an analysis.' });
+    res.status(401).json({ error: 'Please sign in before running an analysis.' });
     return;
   }
   req.idToken = idToken;
@@ -119,7 +118,7 @@ async function verifyFirebaseAuth(
 ): Promise<void> {
   const idToken = req.idToken;
   if (!idToken) {
-    res.status(401).json({ error: 'Please sign in with Google before running an analysis.' });
+    res.status(401).json({ error: 'Please sign in before running an analysis.' });
     return;
   }
 
@@ -156,7 +155,7 @@ async function verifyFirebaseAuth(
       return;
     }
     if (!u.emailVerified) {
-      res.status(403).json({ error: 'Please verify your Google email address to continue.' });
+      res.status(403).json({ error: 'Please verify your email address to continue.' });
       return;
     }
     req.user = {
@@ -289,6 +288,7 @@ async function startServer() {
       };
 
       try {
+        const { analyzeMultimodalStream } = await import('./server/analyzer.ts');
         await analyzeMultimodalStream(
           {
             text: rawText || undefined,
@@ -311,7 +311,14 @@ async function startServer() {
         );
       } catch (err) {
         console.error('Analysis error:', err);
-        emit({ type: 'error', error: formatGeminiError(err) });
+        let formatted = 'Analysis failed. Please try again.';
+        try {
+          const { formatGeminiError } = await import('./server/analyzer.ts');
+          formatted = formatGeminiError(err);
+        } catch {
+          if (err instanceof Error && err.message) formatted = err.message;
+        }
+        emit({ type: 'error', error: formatted });
       } finally {
         clearInterval(heartbeat);
         if (!res.writableEnded) {
@@ -380,7 +387,12 @@ async function startServer() {
   } else {
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      const indexPath = path.join(distDir, 'index.html');
+      if (!fs.existsSync(indexPath)) {
+        res.status(503).send('Application build not found.');
+        return;
+      }
+      res.sendFile(indexPath);
     });
   }
 
@@ -388,10 +400,18 @@ async function startServer() {
     console.log(`AIMFNA server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`);
   });
 
+  // Match Cloud Run / nginx upstream keep-alive timeouts to prevent 502 resets
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
   process.on('SIGTERM', () => {
     server.close(() => process.exit(0));
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason);
+});
 
 startServer().catch((err) => {
   console.error('Failed to start server:', err);

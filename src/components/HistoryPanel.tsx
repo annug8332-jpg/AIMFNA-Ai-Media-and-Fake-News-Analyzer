@@ -1,4 +1,4 @@
-import { Search, Trash2 } from 'lucide-react';
+import { BookmarkCheck, History, MailCheck, Search, SearchX, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { SavedAnalysisRecord, Verdict } from '../types/analysis';
 import { verdictTextClass } from './TrustGauge';
@@ -7,6 +7,8 @@ interface HistoryPanelProps {
   items: SavedAnalysisRecord[];
   activeId: string | null;
   isSignedIn: boolean;
+  isEmailVerified: boolean;
+  onRequireVerification: () => void;
   onSelect: (item: SavedAnalysisRecord) => void;
   onDelete: (id: string) => Promise<void>;
   onClearAll: () => Promise<void>;
@@ -16,6 +18,8 @@ export function HistoryPanel({
   items,
   activeId,
   isSignedIn,
+  isEmailVerified,
+  onRequireVerification,
   onSelect,
   onDelete,
   onClearAll,
@@ -39,22 +43,31 @@ export function HistoryPanel({
   }, [items, searchQuery, verdictFilter]);
 
   return (
-    <section
-      id="history"
-      className="border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 rounded-2xl p-6 sm:p-8 space-y-6 transition-colors"
-    >
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Saved Checks</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400 tabular-nums">
-            {isSignedIn ? `${items.length} reports stored in your account` : 'Sign in to save your Trust Reports'}
+    <section id="history" className="aimfna-card p-6 sm:p-8 lg:p-10 space-y-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold tracking-[0.16em] uppercase text-blue-600 dark:text-cyan-400">
+            Account History
+          </p>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            Saved Checks
+          </h2>
+          <p className="text-[15px] text-slate-600 dark:text-slate-300/85 tabular-nums">
+            {isSignedIn && isEmailVerified
+              ? `${items.length} report${items.length === 1 ? '' : 's'} saved to your account`
+              : isSignedIn
+                ? 'Verify your email address to save and sync your Trust Reports'
+                : 'Sign in with email or Google to save and revisit your Trust Reports'}
           </p>
         </div>
 
-        {isSignedIn && items.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
+        {isSignedIn && isEmailVerified && items.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search
+                className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"
+                strokeWidth={1.75}
+              />
               <input
                 type="text"
                 value={searchQuery}
@@ -66,20 +79,21 @@ export function HistoryPanel({
                   }
                 }}
                 placeholder="Search checks…"
-                className="w-48 sm:w-56 pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+                aria-label="Search saved checks"
+                className="w-44 sm:w-56 pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/75 dark:bg-[#070B14]/75 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-cyan-400/30 focus:border-blue-500 dark:focus:border-cyan-400 transition-all duration-200"
               />
             </div>
 
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100/90 dark:bg-[#070B14]/80 border border-slate-200/80 dark:border-white/10 rounded-xl">
               {(['ALL', 'Reliable', 'Doubtful', 'Fake'] as const).map((f) => (
                 <button
                   key={f}
                   type="button"
                   onClick={() => setVerdictFilter(f)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-200 cursor-pointer ${
                     verdictFilter === f
-                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25'
+                      : 'text-slate-600 dark:text-slate-300/80 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {f === 'ALL' ? 'All' : f}
@@ -98,10 +112,10 @@ export function HistoryPanel({
                 setArmedClearAll(false);
                 await onClearAll();
               }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+              className={`px-3.5 py-2 text-xs font-semibold rounded-xl border transition-all duration-200 active:scale-[0.98] cursor-pointer ${
                 armedClearAll
                   ? 'border-red-400 dark:border-red-500/60 bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300'
-                  : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-300 hover:border-red-400 dark:hover:border-red-500/40'
+                  : 'border-slate-300/90 dark:border-white/10 bg-white/60 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-300 hover:border-red-400 dark:hover:border-red-500/40'
               }`}
             >
               {armedClearAll ? 'Confirm clear?' : 'Clear all'}
@@ -111,17 +125,56 @@ export function HistoryPanel({
       </div>
 
       {!isSignedIn ? (
-        <p className="text-sm text-slate-600 dark:text-slate-400 py-2">
-          Sign in with Google to automatically save and revisit your Trust Reports across sessions.
-        </p>
+        <div className="rounded-2xl border border-dashed border-slate-300/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#070B14]/55 p-8 sm:p-10 flex flex-col items-center text-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600/15 to-cyan-500/20 border border-blue-500/20 dark:border-cyan-400/25 flex items-center justify-center text-blue-600 dark:text-cyan-300">
+            <BookmarkCheck className="w-6 h-6" strokeWidth={1.75} />
+          </div>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            Your saved checks will appear here
+          </h3>
+          <p className="text-[15px] text-slate-600 dark:text-slate-300/80 max-w-md leading-relaxed">
+            Sign in with email or Google from the header to automatically keep a private timeline of your Trust Reports across devices.
+          </p>
+        </div>
+      ) : !isEmailVerified ? (
+        <div className="rounded-2xl border border-dashed border-amber-300/90 dark:border-amber-500/35 bg-amber-50/60 dark:bg-amber-950/15 p-8 sm:p-10 flex flex-col items-center text-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-amber-100/90 dark:bg-amber-500/20 border border-amber-400/40 dark:border-amber-500/30 flex items-center justify-center text-amber-700 dark:text-amber-300">
+            <MailCheck className="w-6 h-6" strokeWidth={1.75} />
+          </div>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            Verify your email to unlock Saved Checks
+          </h3>
+          <p className="text-[15px] text-slate-600 dark:text-slate-300/80 max-w-md leading-relaxed">
+            Your account is signed in, but email verification is required before saving or syncing reports.
+          </p>
+          <button
+            type="button"
+            onClick={onRequireVerification}
+            className="mt-1 px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 rounded-xl shadow-sm transition-all cursor-pointer"
+          >
+            Verify email
+          </button>
+        </div>
       ) : filtered.length === 0 ? (
-        <p className="text-sm text-slate-500 py-2">
-          {items.length === 0
-            ? 'No analyses recorded yet. Run your first check above to generate a Trust Report.'
-            : 'No saved checks match your filter.'}
-        </p>
+        <div className="rounded-2xl border border-dashed border-slate-300/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#070B14]/55 p-8 sm:p-10 flex flex-col items-center text-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600/15 to-cyan-500/20 border border-blue-500/20 dark:border-cyan-400/25 flex items-center justify-center text-blue-600 dark:text-cyan-300">
+            {items.length === 0 ? (
+              <History className="w-6 h-6" strokeWidth={1.75} />
+            ) : (
+              <SearchX className="w-6 h-6" strokeWidth={1.75} />
+            )}
+          </div>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            {items.length === 0 ? 'No saved checks yet' : 'No matching reports'}
+          </h3>
+          <p className="text-[15px] text-slate-600 dark:text-slate-300/80 max-w-md leading-relaxed">
+            {items.length === 0
+              ? 'Run your first text, link, image, or video verification above to save a Trust Report here.'
+              : 'Try clearing your search or switching the verdict filter to view your other saved reports.'}
+          </p>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[460px] overflow-y-auto pr-1">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[460px] overflow-y-auto pr-1 pt-0.5">
           {filtered.map((item) => {
             const isSelected = activeId === item.id;
             const isArmed = armedDeleteId === item.id;
@@ -129,26 +182,28 @@ export function HistoryPanel({
               <div
                 key={item.id}
                 onClick={() => onSelect(item)}
-                className={`p-4 rounded-xl border flex items-start justify-between gap-3 cursor-pointer transition-colors ${
+                className={`p-4 rounded-2xl border flex items-start justify-between gap-3 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 ${
                   isSelected
-                    ? 'border-blue-500/60 bg-blue-50/70 dark:bg-blue-950/30'
-                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B1120]/80 hover:border-slate-300 dark:hover:border-slate-700'
+                    ? 'border-blue-500/70 dark:border-cyan-400/55 bg-blue-50/80 dark:bg-blue-950/35 shadow-[0_8px_24px_-10px_rgba(37,99,235,0.28)]'
+                    : 'border-slate-200/85 dark:border-white/[0.08] bg-white/75 dark:bg-[#070B14]/70 hover:border-blue-400/60 dark:hover:border-cyan-400/40 hover:shadow-[0_12px_28px_-12px_rgba(37,99,235,0.22)]'
                 }`}
               >
                 <div className="min-w-0 space-y-1.5 flex-1">
-                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 line-clamp-1">
+                  <p className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 line-clamp-1">
                     {item.title}
                   </p>
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-slate-600 dark:text-slate-400 tabular-nums">
                     <span className={`font-semibold ${verdictTextClass(item.verdict)}`}>
                       {item.verdict}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono text-slate-800 dark:text-slate-200">{item.trustScore}/100</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      {item.trustScore}/100
+                    </span>
                     <span aria-hidden="true">·</span>
                     <span className="capitalize">{item.modalities.join('+')}</span>
                   </div>
-                  <p className="text-[11px] text-slate-500 tabular-nums">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     {new Date(item.createdAtMs).toLocaleDateString()}
                   </p>
                 </div>
@@ -168,13 +223,13 @@ export function HistoryPanel({
                     setArmedDeleteId(null);
                     await onDelete(item.id);
                   }}
-                  className={`p-1.5 rounded text-xs shrink-0 transition-colors cursor-pointer ${
+                  className={`p-2 rounded-lg text-xs shrink-0 transition-colors cursor-pointer ${
                     isArmed
-                      ? 'bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300 font-semibold px-2'
-                      : 'text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400'
+                      ? 'bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300 font-semibold px-2.5'
+                      : 'text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50/70 dark:hover:bg-red-500/10'
                   }`}
                 >
-                  {isArmed ? 'Delete?' : <Trash2 className="w-3.5 h-3.5" />}
+                  {isArmed ? 'Delete?' : <Trash2 className="w-4 h-4" strokeWidth={1.75} />}
                 </button>
               </div>
             );

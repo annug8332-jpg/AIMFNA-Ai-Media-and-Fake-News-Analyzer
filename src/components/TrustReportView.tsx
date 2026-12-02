@@ -16,13 +16,14 @@ import { TrustGauge, verdictTextClass } from './TrustGauge';
 interface TrustReportViewProps {
   report: TrustReport;
   uid: string | null;
+  isEmailVerified?: boolean;
   savedRecordId: string | null;
 }
 
 function modalityIcon(m: ModalityKind) {
-  if (m === 'image') return <ImageIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
-  if (m === 'video') return <VideoIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
-  return <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
+  if (m === 'image') return <ImageIcon className="w-4 h-4 text-blue-600 dark:text-cyan-400" strokeWidth={1.75} />;
+  if (m === 'video') return <VideoIcon className="w-4 h-4 text-blue-600 dark:text-cyan-400" strokeWidth={1.75} />;
+  return <FileText className="w-4 h-4 text-blue-600 dark:text-cyan-400" strokeWidth={1.75} />;
 }
 
 function claimStatusClass(status: string): string {
@@ -42,7 +43,7 @@ function verdictBannerClass(verdict: TrustReport['verdict']): string {
   return 'border-emerald-200/90 dark:border-emerald-500/25 bg-gradient-to-br from-emerald-50/90 via-cyan-50/45 to-white dark:from-emerald-950/30 dark:via-[#111827] dark:to-[#0C1220]';
 }
 
-export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewProps) {
+export function TrustReportView({ report, uid, isEmailVerified = false, savedRecordId }: TrustReportViewProps) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
@@ -78,8 +79,8 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
       setFeedbackMsg('Select a star rating first.');
       return;
     }
-    if (!uid || !savedRecordId) {
-      setFeedbackMsg('Sign in to save feedback on this report.');
+    if (!uid || !savedRecordId || !isEmailVerified) {
+      setFeedbackMsg('Sign in with a verified email to save feedback on this report.');
       return;
     }
     setSubmittingFeedback(true);
@@ -95,9 +96,9 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
   };
 
   return (
-    <article className="border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 rounded-2xl p-6 sm:p-8 space-y-8 shadow-lg shadow-slate-900/5 dark:shadow-black/30 transition-colors">
+    <article className="aimfna-card p-6 sm:p-8 lg:p-10 space-y-8">
       {/* Header Summary + Consolidated Gauge */}
-      <div className={`flex flex-col md:flex-row items-center md:items-start gap-6 p-5 sm:p-6 rounded-xl border ${verdictBannerClass(report.verdict)}`}>
+      <div className={`flex flex-col md:flex-row items-center md:items-start gap-6 p-5 sm:p-6 rounded-2xl border ${verdictBannerClass(report.verdict)}`}>
         <TrustGauge
           score={report.trustScore}
           verdict={report.verdict}
@@ -119,18 +120,18 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
             )}
           </div>
 
-          <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug">
+          <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug tracking-tight">
             {report.summary}
           </h3>
 
-          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+          <p className="text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed">
             <span className="font-semibold text-slate-900 dark:text-white">Recommended action: </span>
             {report.advice}
           </p>
 
           {!report.evidenceAvailable && (
-            <div className="flex items-start gap-2.5 p-3 rounded-lg border border-amber-300 dark:border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2.5 p-3.5 rounded-xl border border-amber-300/90 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-500/10 text-sm text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" strokeWidth={1.75} />
               <span>
                 No matching external news, fact-check, or reference article was found. This score relies primarily on forensic media and linguistic inspection—treat uncorroborated claims with extra caution.
               </span>
@@ -141,15 +142,15 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
 
       {/* Per-Modality Breakdown */}
       {report.modalityReports.length > 0 && (
-        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-4">
-          <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+        <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-4">
+          <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
             Modality Authenticity Breakdown
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {report.modalityReports.map((mod) => (
               <div
                 key={mod.modality}
-                className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] space-y-2.5"
+                className="p-4 rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#070B14]/70 space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white capitalize">
@@ -209,8 +210,8 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
 
       {/* Live Headline Match Meter */}
       {report.headlineMatch && (
-        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-2.5">
-          <div className="flex items-center justify-between gap-4 text-xs sm:text-sm">
+        <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-2.5">
+          <div className="flex items-center justify-between gap-4 text-sm">
             <span className="font-semibold text-slate-800 dark:text-slate-200">
               {report.headlineMatch.passed
                 ? 'Live Headline Match'
@@ -240,24 +241,24 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
             href={report.headlineMatch.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-blue-600 dark:text-blue-400 hover:underline"
+            className="inline-flex items-center gap-1.5 text-sm text-blue-600 dark:text-cyan-400 hover:underline"
           >
             <span>
               {report.headlineMatch.title}
               {report.headlineMatch.source ? ` (${report.headlineMatch.source})` : ''}
             </span>
-            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
           </a>
         </section>
       )}
 
       {/* 4-Factor Scoring Rubric Table */}
-      <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-4">
-        <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+      <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-4">
+        <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
           4-Factor Scoring Breakdown
         </h4>
 
-        <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+        <div className="overflow-x-auto border border-slate-200/85 dark:border-white/[0.08] rounded-2xl">
           <table className="w-full text-left text-sm border-collapse min-w-[520px]">
             <thead>
               <tr className="bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
@@ -302,13 +303,13 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
 
       {/* Reasons & Red Flags */}
       {(report.reasons.length > 0 || report.redFlags.length > 0) && (
-        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
           {report.reasons.length > 0 && (
             <div className="space-y-2.5">
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+              <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
                 Key Findings
               </h4>
-              <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300 list-disc pl-5">
+              <ul className="space-y-1.5 text-[15px] text-slate-700 dark:text-slate-300 list-disc pl-5">
                 {report.reasons.map((r) => (
                   <li key={r}>{r}</li>
                 ))}
@@ -318,10 +319,10 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
 
           {report.redFlags.length > 0 && (
             <div className="space-y-2.5">
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+              <h4 className="text-xs font-semibold text-red-600 dark:text-red-400 uppercase tracking-[0.16em]">
                 Warning Signals Detected
               </h4>
-              <ul className="space-y-1.5 text-sm text-red-700 dark:text-red-300 list-disc pl-5">
+              <ul className="space-y-1.5 text-[15px] text-red-700 dark:text-red-300 list-disc pl-5">
                 {report.redFlags.map((flag) => (
                   <li key={flag}>{flag}</li>
                 ))}
@@ -333,21 +334,21 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
 
       {/* Claims Verified */}
       {report.claims.length > 0 && (
-        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-3">
-          <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+        <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-3">
+          <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
             Claims Checked
           </h4>
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-[#090D16]">
+          <div className="divide-y divide-slate-200/80 dark:divide-white/[0.08] border border-slate-200/85 dark:border-white/[0.08] rounded-2xl bg-slate-50/80 dark:bg-[#070B14]/70 overflow-hidden">
             {report.claims.map((c, idx) => (
-              <div key={`${c.text}-${idx}`} className="p-3.5 space-y-1">
-                <div className="flex flex-wrap items-baseline gap-2 text-sm">
+              <div key={`${c.text}-${idx}`} className="p-4 space-y-1">
+                <div className="flex flex-wrap items-baseline gap-2 text-[15px]">
                   <span className={`text-xs font-bold uppercase tracking-wide ${claimStatusClass(c.status)}`}>
                     {c.status}
                   </span>
                   <span className="text-slate-400 dark:text-slate-600">·</span>
-                  <span className="font-medium text-slate-900 dark:text-slate-100">{c.text}</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">{c.text}</span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">{c.explanation}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-300/85 leading-relaxed">{c.explanation}</p>
               </div>
             ))}
           </div>
@@ -355,13 +356,13 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
       )}
 
       {/* Dedicated Google News Coverage Section */}
-      <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-3">
+      <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+            <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
               Google News Coverage
             </h4>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-sm text-slate-600 dark:text-slate-300/85 mt-1">
               Ranked articles across India, US, and UK editions plus targeted fact-check queries
             </p>
           </div>
@@ -371,12 +372,12 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
         </div>
 
         {newsSources.length === 0 ? (
-          <div className="border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-[#090D16] p-4 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+          <div className="border border-slate-200/85 dark:border-white/[0.08] rounded-2xl bg-slate-50/80 dark:bg-[#070B14]/70 p-4 text-sm text-slate-600 dark:text-slate-400">
             No matching Google News articles were found across India, US, or UK editions for this submission.
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-[#090D16]">
+            <div className="divide-y divide-slate-200/80 dark:divide-white/[0.08] border border-slate-200/85 dark:border-white/[0.08] rounded-2xl bg-slate-50/80 dark:bg-[#070B14]/70 overflow-hidden">
               {visibleNews.map((src, idx) => {
                 const isDebunk = Boolean(src.rating && /debunk|fact-check/i.test(src.rating));
                 const pctMatch = src.rating?.match(/^(\d+)%/);
@@ -388,7 +389,7 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
                     href={src.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-start justify-between gap-4 p-3.5 hover:bg-slate-100 dark:hover:bg-slate-900/80 transition-colors"
+                    className="flex items-start justify-between gap-4 p-4 hover:bg-blue-50/60 dark:hover:bg-white/[0.03] transition-colors"
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500 pt-0.5 shrink-0">
@@ -437,7 +438,7 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
               <button
                 type="button"
                 onClick={() => setShowAllNews((prev) => !prev)}
-                className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600 rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300/90 dark:border-white/12 bg-white/60 dark:bg-slate-900/50 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:border-blue-400/60 dark:hover:border-cyan-400/45 active:scale-[0.985] rounded-xl transition-all duration-200 cursor-pointer"
               >
                 {showAllNews
                   ? 'Show top 5 news articles'
@@ -450,22 +451,22 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
 
       {/* Web, Fact-Checks & References */}
       {otherSources.length > 0 && (
-        <section className="border-t border-slate-200 dark:border-slate-800 pt-6 space-y-3">
-          <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+        <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-3">
+          <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
             Web, Fact-Checks &amp; References
           </h4>
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg bg-slate-50 dark:bg-[#090D16]">
+          <div className="divide-y divide-slate-200/80 dark:divide-white/[0.08] border border-slate-200/85 dark:border-white/[0.08] rounded-2xl bg-slate-50/80 dark:bg-[#070B14]/70 overflow-hidden">
             {otherSources.map((src, idx) => (
               <a
                 key={`${src.url}-${idx}`}
                 href={src.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-start justify-between gap-4 p-3.5 hover:bg-slate-100 dark:hover:bg-slate-900/80 transition-colors"
+                className="flex items-start justify-between gap-4 p-4 hover:bg-blue-50/60 dark:hover:bg-white/[0.03] transition-colors"
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="text-xs text-slate-600 dark:text-slate-400">
-                    <span className="uppercase font-semibold text-blue-600 dark:text-blue-400">{src.kind}</span>
+                    <span className="uppercase font-semibold text-blue-600 dark:text-cyan-400">{src.kind}</span>
                     <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
                     <span>{src.source}</span>
                     {src.rating && (
@@ -483,9 +484,9 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
                       </>
                     )}
                   </div>
-                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{src.title}</p>
+                  <p className="text-[15px] font-medium text-slate-900 dark:text-slate-100 truncate">{src.title}</p>
                 </div>
-                <ExternalLink className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 mt-1" />
+                <ExternalLink className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 mt-1" strokeWidth={1.75} />
               </a>
             ))}
           </div>
@@ -493,7 +494,7 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
       )}
 
       {/* Feedback & Share */}
-      <section className="border-t border-slate-200 dark:border-slate-800 pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-2.5 flex-1">
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">Rate accuracy:</span>
@@ -507,6 +508,7 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
                   className="p-1 cursor-pointer"
                 >
                   <Star
+                    strokeWidth={1.75}
                     className={`w-5 h-5 transition-colors ${
                       star <= rating
                         ? 'fill-amber-400 text-amber-400'
@@ -518,20 +520,20 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <input
               type="text"
               maxLength={500}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder="Optional note or correction…"
-              className="flex-1 min-w-[200px] px-3 py-1.5 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-blue-500"
+              className="flex-1 min-w-[200px] px-3.5 py-2 text-sm rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-[#070B14]/75 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-cyan-400/30 focus:border-blue-500 dark:focus:border-cyan-400 transition-all duration-200"
             />
             <button
               type="button"
               disabled={submittingFeedback}
               onClick={handleSubmitFeedback}
-              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+              className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-[0_6px_18px_-6px_rgba(37,99,235,0.55)] active:scale-[0.985] disabled:opacity-50 rounded-xl transition-all duration-200 cursor-pointer"
             >
               {submittingFeedback ? 'Saving…' : 'Submit feedback'}
             </button>
@@ -542,9 +544,13 @@ export function TrustReportView({ report, uid, savedRecordId }: TrustReportViewP
         <button
           type="button"
           onClick={handleShare}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 rounded-lg transition-colors self-start sm:self-end shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 border border-slate-300/90 dark:border-white/12 bg-white/60 dark:bg-slate-900/50 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:border-blue-400/60 dark:hover:border-cyan-400/45 active:scale-[0.985] rounded-xl transition-all duration-200 self-start sm:self-end shrink-0 cursor-pointer"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+          {copied ? (
+            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
+          ) : (
+            <Share2 className="w-4 h-4" strokeWidth={1.75} />
+          )}
           <span>{copied ? 'Copied summary' : 'Share report'}</span>
         </button>
       </section>

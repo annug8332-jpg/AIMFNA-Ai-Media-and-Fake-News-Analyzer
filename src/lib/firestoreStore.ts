@@ -26,7 +26,34 @@ function makeValidId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export async function ensureUserProfile(user: User): Promise<void> {
+const NICKNAME_RE = /^[a-zA-Z0-9 _-]+$/;
+
+export function validateNickname(raw: string): {
+  valid: boolean;
+  trimmed: string;
+  error?: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: false, trimmed, error: 'Please enter a nickname.' };
+  }
+  if (trimmed.length < 2) {
+    return { valid: false, trimmed, error: 'Nickname must be at least 2 characters long.' };
+  }
+  if (trimmed.length > 20) {
+    return { valid: false, trimmed, error: 'Nickname must be 20 characters or fewer.' };
+  }
+  if (!NICKNAME_RE.test(trimmed)) {
+    return {
+      valid: false,
+      trimmed,
+      error: 'Nickname can only contain letters, numbers, spaces, underscores, and hyphens.',
+    };
+  }
+  return { valid: true, trimmed };
+}
+
+export async function ensureUserProfile(user: User): Promise<{ nickname: string | null }> {
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   const displayName = (user.displayName || user.email?.split('@')[0] || 'AIMFNA User').slice(0, 120);
@@ -44,13 +71,54 @@ export async function ensureUserProfile(user: User): Promise<void> {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      return { nickname: null };
     } else {
+      const existingData = snap.data();
+      const rawNickname =
+        typeof existingData?.nickname === 'string' ? existingData.nickname.trim() : '';
       await updateDoc(ref, {
         displayName,
         photoURL,
         updatedAt: serverTimestamp(),
       });
+      return { nickname: rawNickname || null };
     }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveUserNickname(user: User, rawNickname: string): Promise<string> {
+  const check = validateNickname(rawNickname);
+  if (!check.valid) {
+    throw new Error(check.error || 'Invalid nickname.');
+  }
+
+  const path = `users/${user.uid}`;
+  const ref = doc(db, 'users', user.uid);
+  const displayName = (user.displayName || user.email?.split('@')[0] || 'AIMFNA User').slice(0, 120);
+  const email = (user.email || '').slice(0, 200);
+  const photoURL = (user.photoURL || '').slice(0, 500);
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid: user.uid,
+        displayName,
+        email,
+        photoURL,
+        nickname: check.trimmed,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        nickname: check.trimmed,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return check.trimmed;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

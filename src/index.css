@@ -5,16 +5,34 @@
   :root {
     --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    transition: background-color 300ms ease, color 300ms ease;
+  }
+
+  body {
+    font-size: 15px;
+    line-height: 1.6;
+    transition: background-color 300ms ease, color 300ms ease, border-color 300ms ease;
   }
 
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
     }
   }
 
@@ -27,21 +45,108 @@
     outline: 2px solid #3b82f6;
     outline-offset: 2px;
   }
+
+  ::selection {
+    background-color: rgba(37, 99, 235, 0.22);
+    color: #0f172a;
+  }
+
+  html.dark ::selection {
+    background-color: rgba(56, 189, 248, 0.28);
+    color: #f8fafc;
+  }
+
+  /* Slim themed scrollbar */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(100, 116, 139, 0.45) transparent;
+  }
+
+  html.dark * {
+    scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: rgba(100, 116, 139, 0.38);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(37, 99, 235, 0.65);
+  }
+
+  html.dark ::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 163, 184, 0.24);
+  }
+
+  html.dark ::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(56, 189, 248, 0.55);
+  }
 }
 
 .aimfna-canvas-wash {
-  background-color: #f8fafc;
+  background-color: #f6f8fc;
   background-image:
-    radial-gradient(ellipse 80% 42% at 15% -5%, rgba(37, 99, 235, 0.12), transparent 65%),
-    radial-gradient(ellipse 65% 38% at 88% 4%, rgba(6, 182, 212, 0.1), transparent 60%),
-    radial-gradient(ellipse 50% 35% at 50% 28%, rgba(79, 70, 229, 0.05), transparent 70%);
+    radial-gradient(ellipse 75% 42% at 15% -4%, rgba(37, 99, 235, 0.12), transparent 64%),
+    radial-gradient(ellipse 62% 36% at 86% 2%, rgba(6, 182, 212, 0.11), transparent 60%),
+    linear-gradient(to right, rgba(15, 23, 42, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
 }
 
 html.dark .aimfna-canvas-wash {
-  background-color: #080c15;
+  background-color: #070b14;
   background-image:
-    radial-gradient(ellipse 80% 44% at 14% -4%, rgba(37, 99, 235, 0.22), transparent 65%),
-    radial-gradient(ellipse 64% 36% at 88% 2%, rgba(14, 165, 233, 0.14), transparent 60%),
-    radial-gradient(ellipse 55% 38% at 50% 24%, rgba(79, 70, 229, 0.1), transparent 70%);
+    radial-gradient(ellipse 78% 44% at 14% -4%, rgba(37, 99, 235, 0.22), transparent 64%),
+    radial-gradient(ellipse 62% 36% at 86% 2%, rgba(6, 182, 212, 0.15), transparent 60%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
 }
 
+.aimfna-card {
+  border-radius: 20px;
+  border: 1px solid rgba(203, 213, 225, 0.78);
+  background-color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow:
+    0 12px 32px -12px rgba(15, 23, 42, 0.08),
+    0 2px 6px -1px rgba(15, 23, 42, 0.04);
+  transition: background-color 300ms ease, border-color 220ms ease, box-shadow 220ms ease, transform 220ms ease;
+}
+
+html.dark .aimfna-card {
+  border-color: rgba(255, 255, 255, 0.085);
+  background-color: rgba(14, 21, 38, 0.82);
+  box-shadow:
+    0 18px 44px -16px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+}
+
+.aimfna-card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: rgba(59, 130, 246, 0.48);
+  box-shadow:
+    0 18px 40px -14px rgba(37, 99, 235, 0.16),
+    0 4px 12px -2px rgba(6, 182, 212, 0.08);
+}
+
+html.dark .aimfna-card-interactive:hover {
+  border-color: rgba(34, 211, 238, 0.35);
+  box-shadow:
+    0 20px 48px -16px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(59, 130, 246, 0.22),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+}
