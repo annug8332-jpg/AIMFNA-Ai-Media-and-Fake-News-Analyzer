@@ -1,7 +1,7 @@
 import { BookmarkCheck, History, MailCheck, Search, SearchX, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { SavedAnalysisRecord, Verdict } from '../types/analysis';
-import { verdictTextClass } from './TrustGauge';
+import { verdictForScore, verdictTextClass } from './TrustGauge';
 
 interface HistoryPanelProps {
   items: SavedAnalysisRecord[];
@@ -32,7 +32,8 @@ export function HistoryPanel({
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (verdictFilter !== 'ALL' && item.verdict !== verdictFilter) return false;
+      const agreedVerdict = verdictForScore(item.trustScore);
+      if (verdictFilter !== 'ALL' && agreedVerdict !== verdictFilter) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -193,9 +194,14 @@ export function HistoryPanel({
                     {item.title}
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-slate-600 dark:text-slate-400 tabular-nums">
-                    <span className={`font-semibold ${verdictTextClass(item.verdict)}`}>
-                      {item.verdict}
-                    </span>
+                    {(() => {
+                      const agreedVerdict = verdictForScore(item.trustScore);
+                      return (
+                        <span className={`font-semibold ${verdictTextClass(agreedVerdict)}`}>
+                          {agreedVerdict}
+                        </span>
+                      );
+                    })()}
                     <span aria-hidden="true">·</span>
                     <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
                       {item.trustScore}/100

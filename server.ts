@@ -11,7 +11,13 @@ import type { StreamProgressEvent } from './src/types/analysis.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+const rawEnvPort = Number(process.env.PORT);
+const nginxPort = Number(process.env.NGINX_PORT);
+const defaultAppPort = Number(process.env.DEFAULT_APP_PORT) || 3000;
+const PORT =
+  rawEnvPort && (!nginxPort || rawEnvPort !== nginxPort)
+    ? rawEnvPort
+    : defaultAppPort;
 const distDir = path.join(__dirname, 'dist');
 const hasDistBuild = fs.existsSync(path.join(distDir, 'index.html'));
 const isProd =
@@ -233,6 +239,8 @@ async function startServer() {
       }
 
       const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+      const skipQuickVerdict =
+        req.body?.skipQuickVerdict === true || req.body?.skipQuickVerdict === 'true';
       if (rawText.length > 4000) {
         res.status(400).json({ error: 'Text exceeds maximum length of 4,000 characters.' });
         return;
@@ -292,6 +300,7 @@ async function startServer() {
         await analyzeMultimodalStream(
           {
             text: rawText || undefined,
+            skipQuickVerdict,
             image: imageFile
               ? {
                   buffer: imageFile.buffer,
@@ -398,6 +407,11 @@ async function startServer() {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`AIMFNA server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`);
+  });
+
+  server.on('error', (err) => {
+    console.error(`AIMFNA server failed to bind port ${PORT}:`, err);
+    process.exit(1);
   });
 
   // Match Cloud Run / nginx upstream keep-alive timeouts to prevent 502 resets

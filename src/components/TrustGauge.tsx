@@ -6,9 +6,18 @@ interface TrustGaugeProps {
   label?: string;
 }
 
+// Score 70-100 = Reliable, 40-69 = Doubtful, 0-39 = Fake
+export function verdictForScore(score: number): Verdict {
+  const rounded = Math.round(score);
+  if (rounded < 40) return 'Fake';
+  if (rounded < 70) return 'Doubtful';
+  return 'Reliable';
+}
+
 export function verdictColor(score: number): string {
-  if (score <= 30) return '#EF4444';
-  if (score <= 60) return '#F59E0B';
+  const rounded = Math.round(score);
+  if (rounded < 40) return '#EF4444';
+  if (rounded < 70) return '#F59E0B';
   return '#22C55E';
 }
 
@@ -27,6 +36,14 @@ export function TrustGauge({ score, verdict, label = 'Authenticity Score' }: Tru
 
   return (
     <div className="flex flex-col items-center justify-center w-56 shrink-0">
+      {verdict && (
+        <div
+          className={`mb-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-center ${verdictTextClass(verdict)}`}
+        >
+          {verdict}
+        </div>
+      )}
+
       <div className="relative w-full">
         <svg viewBox="0 0 200 112" className="w-full block" aria-hidden="true">
           <path
@@ -44,23 +61,23 @@ export function TrustGauge({ score, verdict, label = 'Authenticity Score' }: Tru
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
-            style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.16, 1, 0.3, 1), stroke 300ms ease' }}
+            style={{
+              transition:
+                'stroke-dashoffset 600ms cubic-bezier(0.16, 1, 0.3, 1), stroke 300ms ease',
+            }}
           />
         </svg>
         <div className="absolute inset-x-0 bottom-1 flex flex-col items-center">
           <span className="text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white tabular-nums font-mono">
             {clamped}
           </span>
-          <span className="text-xs text-slate-500 dark:text-slate-400">{label}</span>
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-300">{label}</span>
         </div>
       </div>
-      {verdict && (
-        <div className="mt-2 text-sm font-semibold tracking-wide">
-          <span className={verdictTextClass(verdict)}>{verdict}</span>
-          <span className="text-slate-400 dark:text-slate-500 mx-1.5">·</span>
-          <span className="text-slate-600 dark:text-slate-400 tabular-nums">{clamped} / 100</span>
-        </div>
-      )}
+
+      <p className="mt-2 text-xs font-medium text-slate-600 dark:text-slate-400 text-center">
+        100 = authentic, 0 = fake
+      </p>
     </div>
   );
 }

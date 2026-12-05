@@ -17,7 +17,7 @@ import {
   saveAnalysisReport,
   subscribeUserAnalyses,
 } from './lib/firestoreStore';
-import type { SavedAnalysisRecord, TrustReport } from './types/analysis';
+import type { QuickVerdict, SavedAnalysisRecord, TrustReport } from './types/analysis';
 
 function getInitialTheme(): 'dark' | 'light' {
   try {
@@ -43,6 +43,12 @@ export default function App() {
   const [historyItems, setHistoryItems] = useState<SavedAnalysisRecord[]>([]);
   const [activeReport, setActiveReport] = useState<TrustReport | null>(null);
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
+
+  const [quickVerdict, setQuickVerdict] = useState<QuickVerdict | null>(null);
+  const [isQuickLoading, setIsQuickLoading] = useState(false);
+  const [isStage2Loading, setIsStage2Loading] = useState(false);
+  const [stage2Error, setStage2Error] = useState<string | null>(null);
+  const [retryDetailedSignal, setRetryDetailedSignal] = useState(0);
 
   const reportSectionRef = useRef<HTMLDivElement>(null);
   const isEmailVerified = Boolean(user?.emailVerified || (verificationTick > 0 && auth.currentUser?.emailVerified));
@@ -141,20 +147,68 @@ export default function App() {
     await signOutUser();
     setActiveReport(null);
     setActiveSavedId(null);
+    setQuickVerdict(null);
+    setIsQuickLoading(false);
+    setIsStage2Loading(false);
+    setStage2Error(null);
     setVerificationTick(0);
     setNickname(null);
     setNicknameModalOpen(false);
     skippedNicknameUidRef.current = null;
   };
 
-  const handleReportComplete = async (report: TrustReport) => {
+  const handleAnalysisStart = (isRetry = false) => {
+    setActiveReport(null);
+    setActiveSavedId(null);
+    setStage2Error(null);
+    setIsStage2Loading(true);
+    if (!isRetry) {
+      setQuickVerdict(null);
+      setIsQuickLoading(true);
+      setTimeout(() => {
+        reportSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
+
+  const handleQuickVerdict = (qv: QuickVerdict) => {
+    setQuickVerdict(qv);
+    setIsQuickLoading(false);
+  };
+
+  const handleStage2Error = (message: string) => {
+    setIsQuickLoading(false);
+    setIsStage2Loading(false);
+    setStage2Error(message);
+  };
+
+  const handleAnalysisAbort = () => {
+    setIsQuickLoading(false);
+    setIsStage2Loading(false);
+    setStage2Error(null);
+    setQuickVerdict(null);
+  };
+
+  const handleReportComplete = async (
+    report: TrustReport,
+    options?: { quickVerdict?: QuickVerdict; fromCache?: boolean },
+  ) => {
+    setIsQuickLoading(false);
+    setIsStage2Loading(false);
+    setStage2Error(null);
+    if (options?.quickVerdict) {
+      setQuickVerdict(options.quickVerdict);
+    }
     setActiveReport(report);
     setActiveSavedId(null);
-    setTimeout(() => {
-      reportSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 100);
 
-    if (user && (user.emailVerified || auth.currentUser?.emailVerified)) {
+    if (options?.fromCache) {
+      setTimeout(() => {
+        reportSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+
+    if (!options?.fromCache && user && (user.emailVerified || auth.currentUser?.emailVerified)) {
       try {
         const savedId = await saveAnalysisReport(user.uid, report);
         setActiveSavedId(savedId);
@@ -187,6 +241,10 @@ export default function App() {
       tone: null,
       analyzedAt: new Date(item.createdAtMs).toISOString(),
     };
+    setQuickVerdict(null);
+    setIsQuickLoading(false);
+    setIsStage2Loading(false);
+    setStage2Error(null);
     setActiveReport(reconstructed);
     setActiveSavedId(item.id);
     setTimeout(() => {
@@ -302,16 +360,26 @@ export default function App() {
                     ? nickname || user.displayName || user.email?.split('@')[0] || null
                     : null
                 }
+                retryDetailedSignal={retryDetailedSignal}
                 onRequireSignIn={openAuthModal}
                 onRequireVerification={openAuthModal}
+                onAnalysisStart={handleAnalysisStart}
+                onQuickVerdict={handleQuickVerdict}
+                onStage2Error={handleStage2Error}
+                onAnalysisAbort={handleAnalysisAbort}
                 onReportComplete={handleReportComplete}
               />
 
               <div ref={reportSectionRef}>
-                {activeReport && (
+                {(isQuickLoading || quickVerdict || isStage2Loading || stage2Error || activeReport) && (
                   <TrustReportView
-                    key={activeReport.id}
+                    key={activeReport?.id || 'live-report'}
                     report={activeReport}
+                    quickVerdict={quickVerdict}
+                    isQuickLoading={isQuickLoading}
+                    isStage2Loading={isStage2Loading}
+                    stage2Error={stage2Error}
+                    onRetryDetailedReport={() => setRetryDetailedSignal((n) => n + 1)}
                     uid={user?.uid || null}
                     isEmailVerified={isEmailVerified}
                     savedRecordId={activeSavedId}

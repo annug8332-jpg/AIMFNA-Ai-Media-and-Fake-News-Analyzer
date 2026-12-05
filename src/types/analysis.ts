@@ -75,8 +75,14 @@ export interface SavedAnalysisRecord extends Omit<TrustReport, 'searched' | 'ton
   createdAtMs: number;
 }
 
+export interface QuickVerdict {
+  verdict: Verdict;
+  reason: string;
+}
+
 export interface StreamProgressEvent {
-  type: 'stage' | 'modality' | 'evidence' | 'complete' | 'error';
+  type: 'quick_verdict' | 'stage' | 'modality' | 'evidence' | 'complete' | 'stage2_error' | 'error';
+  quickVerdict?: QuickVerdict;
   step?: number;
   label?: string;
   status?: 'running' | 'done';

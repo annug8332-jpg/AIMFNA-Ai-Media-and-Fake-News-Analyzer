@@ -75,9 +75,9 @@ export function MethodologySection() {
         {/* Verdict Scale Card */}
         <div className="aimfna-card p-6 sm:p-8 space-y-5">
           <div className="grid grid-cols-10 gap-2 h-3">
-            <div className="col-span-3 rounded-full bg-gradient-to-r from-red-600 to-rose-500" />
+            <div className="col-span-4 rounded-full bg-gradient-to-r from-red-600 to-rose-500" />
             <div className="col-span-3 rounded-full bg-gradient-to-r from-amber-500 to-orange-400" />
-            <div className="col-span-4 rounded-full bg-gradient-to-r from-emerald-500 to-green-500" />
+            <div className="col-span-3 rounded-full bg-gradient-to-r from-emerald-500 to-green-500" />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-1">
@@ -85,7 +85,7 @@ export function MethodologySection() {
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" aria-hidden="true" />
                 <span className="text-sm font-mono font-bold text-red-600 dark:text-red-400 tabular-nums">
-                  0–30
+                  0–39
                 </span>
               </div>
               <p className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">
@@ -97,7 +97,7 @@ export function MethodologySection() {
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
                 <span className="text-sm font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                  31–60
+                  40–69
                 </span>
               </div>
               <p className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">
@@ -109,7 +109,7 @@ export function MethodologySection() {
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
                 <span className="text-sm font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  61–100
+                  70–100
                 </span>
               </div>
               <p className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">

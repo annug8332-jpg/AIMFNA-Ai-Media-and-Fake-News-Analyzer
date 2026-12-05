@@ -1,6 +1,5 @@
 import {
   AlertCircle,
-  CheckCircle2,
   FileText,
   Globe,
   Image as ImageIcon,
@@ -8,7 +7,6 @@ import {
   Link2,
   Loader2,
   MailCheck,
-  Search,
   Sparkles,
   Trash2,
   Upload,
@@ -17,18 +15,30 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { auth } from '../lib/firebase';
-import type { ModalityReport, StreamProgressEvent, TrustReport } from '../types/analysis';
-import { TrustGauge, verdictTextClass } from './TrustGauge';
+import type { QuickVerdict, StreamProgressEvent, TrustReport } from '../types/analysis';
 
 type InputMode = 'combined' | 'text' | 'image' | 'video';
+
+interface CachedAnalysis {
+  quickVerdict: QuickVerdict;
+  report: TrustReport;
+}
 
 interface AnalyzerWorkbenchProps {
   isSignedIn: boolean;
   isEmailVerified: boolean;
   greetingName?: string | null;
+  retryDetailedSignal?: number;
   onRequireSignIn: () => void;
   onRequireVerification: () => void;
-  onReportComplete: (report: TrustReport) => void;
+  onAnalysisStart: (isRetry?: boolean) => void;
+  onQuickVerdict: (qv: QuickVerdict) => void;
+  onStage2Error: (message: string) => void;
+  onAnalysisAbort: () => void;
+  onReportComplete: (
+    report: TrustReport,
+    options?: { quickVerdict?: QuickVerdict; fromCache?: boolean },
+  ) => void;
 }
 
 const DEMOS = [
@@ -43,6 +53,35 @@ const DEMOS = [
 ];
 
 const BARE_URL_RE = /^https?:\/\/[^\s]+$/i;
+const MAX_CLIENT_CACHE = 50;
+const clientTextCache = new Map<string, CachedAnalysis>();
+
+function normalizeCacheKey(text: string): string {
+  return text.trim().replace(/\s+/g, ' ');
+}
+
+function getClientCachedText(text: string): CachedAnalysis | null {
+  const key = normalizeCacheKey(text);
+  const hit = clientTextCache.get(key);
+  if (!hit) return null;
+  return {
+    quickVerdict: hit.quickVerdict,
+    report: {
+      ...hit.report,
+      id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      analyzedAt: new Date().toISOString(),
+    },
+  };
+}
+
+function setClientCachedText(text: string, value: CachedAnalysis): void {
+  const key = normalizeCacheKey(text);
+  if (clientTextCache.size >= MAX_CLIENT_CACHE) {
+    const oldest = clientTextCache.keys().next().value;
+    if (oldest) clientTextCache.delete(oldest);
+  }
+  clientTextCache.set(key, value);
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -54,8 +93,13 @@ export function AnalyzerWorkbench({
   isSignedIn,
   isEmailVerified,
   greetingName,
+  retryDetailedSignal = 0,
   onRequireSignIn,
   onRequireVerification,
+  onAnalysisStart,
+  onQuickVerdict,
+  onStage2Error,
+  onAnalysisAbort,
   onReportComplete,
 }: AnalyzerWorkbenchProps) {
   const [mode, setMode] = useState<InputMode>('combined');
@@ -76,18 +120,15 @@ export function AnalyzerWorkbench({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Real-time streaming state
-  const [stages, setStages] = useState<
-    Array<{ step: number; label: string; status: 'running' | 'done'; detail?: string }>
-  >([]);
-  const [livePartialScore, setLivePartialScore] = useState<number | null>(null);
-  const [liveModalities, setLiveModalities] = useState<ModalityReport[]>([]);
-  const [liveEvidence, setLiveEvidence] = useState<StreamProgressEvent['evidenceSummary'] | null>(
-    null,
-  );
-
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const lastSubmissionRef = useRef<{
+    text: string;
+    image: File | null;
+    video: File | null;
+    quickVerdict: QuickVerdict | null;
+  } | null>(null);
+  const lastHandledRetryRef = useRef(0);
 
   useEffect(() => {
     if (!imageFile) {
@@ -141,7 +182,7 @@ export function AnalyzerWorkbench({
     setVideoFile(file);
   }, []);
 
-  // Global Ctrl+V screenshot paste support anywhere on the page when not typing in history search
+  // Global Ctrl+V screenshot paste support
   useEffect(() => {
     const onWindowPaste = (e: globalThis.ClipboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -250,7 +291,186 @@ export function AnalyzerWorkbench({
     if (videoInputRef.current) videoInputRef.current.value = '';
   };
 
+  const executeAnalysisStream = useCallback(
+    async (
+      payload: { text: string; image: File | null; video: File | null },
+      isStage2Retry: boolean,
+    ) => {
+      if (!auth.currentUser) {
+        onRequireSignIn();
+        return;
+      }
+      if (!auth.currentUser.emailVerified) {
+        onRequireVerification();
+        return;
+      }
+
+      const { text: activeText, image: activeImage, video: activeVideo } = payload;
+      const isTextOnly = activeText.length >= 10 && !activeImage && !activeVideo;
+
+      // Instant memory cache hit for repeated identical text
+      if (isTextOnly && !isStage2Retry) {
+        const cached = getClientCachedText(activeText);
+        if (cached) {
+          onReportComplete(cached.report, {
+            quickVerdict: cached.quickVerdict,
+            fromCache: true,
+          });
+          return;
+        }
+      }
+
+      setIsAnalyzing(true);
+      setError(null);
+      onAnalysisStart(isStage2Retry);
+
+      let receivedQuickVerdict: QuickVerdict | null = isStage2Retry
+        ? lastSubmissionRef.current?.quickVerdict || null
+        : null;
+      let completedReport = false;
+      let stage2ErrorSent = false;
+
+      try {
+        const token = await auth.currentUser.getIdToken();
+        const hasMedia = Boolean(activeImage || activeVideo);
+
+        let response: Response;
+        if (hasMedia) {
+          const formData = new FormData();
+          if (activeText) formData.append('text', activeText);
+          if (isStage2Retry) formData.append('skipQuickVerdict', 'true');
+          if (activeImage) formData.append('image', activeImage);
+          if (activeVideo) formData.append('video', activeVideo);
+
+          response = await fetch('/api/analyze', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            body: formData,
+          });
+        } else {
+          response = await fetch('/api/analyze', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              text: activeText,
+              ...(isStage2Retry ? { skipQuickVerdict: true } : {}),
+            }),
+          });
+        }
+
+        if (!response.ok) {
+          const errBody = (await response.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errBody.error || `Request failed (${response.status})`);
+        }
+
+        if (!response.body) {
+          throw new Error('Streaming response is unavailable.');
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() || '';
+
+          for (const frame of frames) {
+            const line = frame.split(/\r?\n/).find((l) => l.startsWith('data: '));
+            if (!line) continue;
+            const event = JSON.parse(line.slice(6)) as StreamProgressEvent;
+
+            if (event.type === 'quick_verdict' && event.quickVerdict) {
+              receivedQuickVerdict = event.quickVerdict;
+              if (lastSubmissionRef.current) {
+                lastSubmissionRef.current.quickVerdict = event.quickVerdict;
+              }
+              onQuickVerdict(event.quickVerdict);
+            } else if (event.type === 'stage2_error') {
+              stage2ErrorSent = true;
+              onStage2Error(event.error || 'Detailed report could not be completed.');
+            } else if (event.type === 'complete' && event.report) {
+              completedReport = true;
+              if (isTextOnly) {
+                const cachedQuickVerdict: QuickVerdict = receivedQuickVerdict || {
+                  verdict: event.report.verdict,
+                  reason: event.report.summary.split(/\s+/).slice(0, 20).join(' '),
+                };
+                setClientCachedText(activeText, {
+                  quickVerdict: cachedQuickVerdict,
+                  report: event.report,
+                });
+              }
+              onReportComplete(event.report);
+            } else if (event.type === 'error') {
+              throw new Error(event.error || 'Real-time analysis failed.');
+            }
+          }
+        }
+
+        if (!completedReport && !stage2ErrorSent) {
+          if (receivedQuickVerdict || isStage2Retry) {
+            onStage2Error('Detailed report stream ended unexpectedly. Please retry.');
+          } else {
+            throw new Error('Analysis stream ended unexpectedly. Please try again.');
+          }
+        }
+      } catch (err) {
+        console.error('Analyze request failed:', err);
+        const rawMsg = err instanceof Error ? err.message : 'Unable to complete verification.';
+        const friendlyMsg =
+          rawMsg === 'Failed to fetch'
+            ? 'Could not reach the analysis server (network or proxy connection interrupted). Please retry.'
+            : rawMsg;
+
+        if (receivedQuickVerdict || isStage2Retry) {
+          onStage2Error(friendlyMsg);
+        } else {
+          onAnalysisAbort();
+          setError(friendlyMsg);
+        }
+      } finally {
+        setIsAnalyzing(false);
+      }
+    },
+    [
+      onAnalysisAbort,
+      onAnalysisStart,
+      onQuickVerdict,
+      onReportComplete,
+      onRequireSignIn,
+      onRequireVerification,
+      onStage2Error,
+    ],
+  );
+
+  useEffect(() => {
+    if (retryDetailedSignal > 0 && retryDetailedSignal !== lastHandledRetryRef.current) {
+      lastHandledRetryRef.current = retryDetailedSignal;
+      if (lastSubmissionRef.current && !isAnalyzing && !isFetchingUrl) {
+        void executeAnalysisStream(
+          {
+            text: lastSubmissionRef.current.text,
+            image: lastSubmissionRef.current.image,
+            video: lastSubmissionRef.current.video,
+          },
+          true,
+        );
+      }
+    }
+  }, [executeAnalysisStream, isAnalyzing, isFetchingUrl, retryDetailedSignal]);
+
   const handleAnalyze = async () => {
+    if (isAnalyzing || isFetchingUrl) return;
     setError(null);
     if (!isSignedIn || !auth.currentUser) {
       onRequireSignIn();
@@ -281,117 +501,17 @@ export function AnalyzerWorkbench({
       return;
     }
 
-    setIsAnalyzing(true);
-    setStages([
-      {
-        step: 1,
-        label: 'Connecting to real-time Gemini forensic stream',
-        status: 'running',
-      },
-    ]);
-    setLivePartialScore(null);
-    setLiveModalities([]);
-    setLiveEvidence(null);
+    lastSubmissionRef.current = {
+      text: activeText,
+      image: activeImage,
+      video: activeVideo,
+      quickVerdict: null,
+    };
 
-    try {
-      const token = await auth.currentUser.getIdToken();
-      const hasMedia = Boolean(activeImage || activeVideo);
-
-      let response: Response;
-      if (hasMedia) {
-        const formData = new FormData();
-        if (activeText) formData.append('text', activeText);
-        if (activeImage) formData.append('image', activeImage);
-        if (activeVideo) formData.append('video', activeVideo);
-
-        response = await fetch('/api/analyze', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          body: formData,
-        });
-      } else {
-        response = await fetch('/api/analyze', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ text: activeText }),
-        });
-      }
-
-      if (!response.ok) {
-        const errBody = await response.json().catch(() => ({}));
-        throw new Error(errBody.error || `Request failed (${response.status})`);
-      }
-
-      if (!response.body) {
-        throw new Error('Streaming response is unavailable.');
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const frames = buffer.split(/\r?\n\r?\n/);
-        buffer = frames.pop() || '';
-
-        for (const frame of frames) {
-          const line = frame
-            .split(/\r?\n/)
-            .find((l) => l.startsWith('data: '));
-          if (!line) continue;
-          const payload = JSON.parse(line.slice(6)) as StreamProgressEvent;
-
-          if (typeof payload.partialScore === 'number') {
-            setLivePartialScore(payload.partialScore);
-          }
-
-          if (payload.type === 'stage' && payload.step && payload.label) {
-            setStages((prev) => {
-              const next = prev.filter((s) => s.step !== payload.step);
-              next.push({
-                step: payload.step!,
-                label: payload.label!,
-                status: payload.status || 'running',
-                detail: payload.detail,
-              });
-              return next.sort((a, b) => a.step - b.step);
-            });
-          } else if (payload.type === 'modality' && payload.modalityReport) {
-            setLiveModalities((prev) => {
-              const filtered = prev.filter(
-                (m) => m.modality !== payload.modalityReport!.modality,
-              );
-              return [...filtered, payload.modalityReport!];
-            });
-          } else if (payload.type === 'evidence' && payload.evidenceSummary) {
-            setLiveEvidence(payload.evidenceSummary);
-          } else if (payload.type === 'complete' && payload.report) {
-            onReportComplete(payload.report);
-          } else if (payload.type === 'error') {
-            throw new Error(payload.error || 'Real-time analysis failed.');
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Analyze request failed:', err);
-      const rawMsg = err instanceof Error ? err.message : 'Unable to complete verification.';
-      setError(
-        rawMsg === 'Failed to fetch'
-          ? 'Could not reach the analysis server (network or proxy connection interrupted). Please retry.'
-          : rawMsg,
-      );
-    } finally {
-      setIsAnalyzing(false);
-    }
+    await executeAnalysisStream(
+      { text: activeText, image: activeImage, video: activeVideo },
+      false,
+    );
   };
 
   const handleImageDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -460,11 +580,12 @@ export function AnalyzerWorkbench({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                disabled={isAnalyzing}
                 onClick={() => {
                   setMode(id);
                   setError(null);
                 }}
-                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200 active:scale-[0.98] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-[0_6px_18px_-6px_rgba(37,99,235,0.65)]'
                     : 'text-slate-700 dark:text-slate-300 hover:bg-white/85 dark:hover:bg-slate-800/80 hover:text-slate-950 dark:hover:text-white'
@@ -494,7 +615,6 @@ export function AnalyzerWorkbench({
           {/* Text + News URL Auto-Fetch */}
           {showText && (
             <div className="space-y-3.5">
-              {/* News URL Fetch Bar */}
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <div className="relative flex-1 min-w-0">
                   <Link2
@@ -504,6 +624,7 @@ export function AnalyzerWorkbench({
                   <input
                     type="url"
                     value={articleUrl}
+                    disabled={isAnalyzing || isFetchingUrl}
                     onChange={(e) => setArticleUrl(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
@@ -515,7 +636,7 @@ export function AnalyzerWorkbench({
                     }}
                     placeholder="Paste a news article URL (https://…)"
                     aria-label="News article URL"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-[15px] rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-[#070B14]/75 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-cyan-400/30 focus:border-blue-500 dark:focus:border-cyan-400 transition-all duration-200"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-[15px] rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-[#070B14]/75 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-cyan-400/30 focus:border-blue-500 dark:focus:border-cyan-400 transition-all duration-200 disabled:opacity-60"
                   />
                 </div>
                 <button
@@ -560,6 +681,7 @@ export function AnalyzerWorkbench({
                 id="claim-text"
                 value={text}
                 maxLength={4000}
+                disabled={isAnalyzing}
                 onChange={(e) => {
                   setText(e.target.value);
                   if (importedNote) setImportedNote(null);
@@ -573,7 +695,7 @@ export function AnalyzerWorkbench({
                   }
                 }}
                 placeholder="Paste a headline, social post, claim, or article URL…"
-                className="w-full min-h-[144px] rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-[#070B14]/75 px-4 py-3.5 text-[15px] sm:text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-cyan-400/30 focus:border-blue-500 dark:focus:border-cyan-400 transition-all duration-200 resize-y"
+                className="w-full min-h-[144px] rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-[#070B14]/75 px-4 py-3.5 text-[15px] sm:text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:focus:ring-cyan-400/30 focus:border-blue-500 dark:focus:border-cyan-400 transition-all duration-200 resize-y disabled:opacity-60"
               />
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -585,12 +707,13 @@ export function AnalyzerWorkbench({
                     <button
                       key={demo.label}
                       type="button"
+                      disabled={isAnalyzing}
                       onClick={() => {
                         setText(demo.text);
                         setImportedNote(null);
                         setError(null);
                       }}
-                      className="px-3.5 py-1.5 text-[13px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800/75 hover:bg-blue-50 dark:hover:bg-blue-500/15 hover:text-blue-700 dark:hover:text-cyan-300 border border-slate-300/80 dark:border-white/10 hover:border-blue-400/70 dark:hover:border-cyan-400/45 active:scale-[0.98] rounded-full transition-all duration-200 cursor-pointer"
+                      className="px-3.5 py-1.5 text-[13px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800/75 hover:bg-blue-50 dark:hover:bg-blue-500/15 hover:text-blue-700 dark:hover:text-cyan-300 border border-slate-300/80 dark:border-white/10 hover:border-blue-400/70 dark:hover:border-cyan-400/45 active:scale-[0.98] disabled:opacity-50 rounded-full transition-all duration-200 cursor-pointer"
                     >
                       {demo.label}
                     </button>
@@ -603,7 +726,7 @@ export function AnalyzerWorkbench({
             </div>
           )}
 
-          {/* Media Uploaders with Drag-and-Drop & Ctrl+V Paste */}
+          {/* Media Uploaders */}
           {(showImage || showVideo) && (
             <div className="space-y-2.5">
               <div className={`grid gap-4 ${showImage && showVideo ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
@@ -634,14 +757,16 @@ export function AnalyzerWorkbench({
                       ref={imageInputRef}
                       type="file"
                       accept="image/png,image/jpeg,image/webp,image/gif"
+                      disabled={isAnalyzing}
                       onChange={(e) => handleImagePick(e.target.files?.[0])}
                       className="hidden"
                     />
                     {!imageFile ? (
                       <button
                         type="button"
+                        disabled={isAnalyzing}
                         onClick={() => imageInputRef.current?.click()}
-                        className="w-full py-5 flex flex-col items-center justify-center gap-2.5 text-center cursor-pointer"
+                        className="w-full py-5 flex flex-col items-center justify-center gap-2.5 text-center disabled:opacity-60 cursor-pointer"
                       >
                         <span className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600/12 to-cyan-500/18 dark:from-blue-500/20 dark:to-cyan-400/20 border border-blue-200/80 dark:border-cyan-400/25 group-hover:border-blue-400 dark:group-hover:border-cyan-400/60 group-hover:scale-105 flex items-center justify-center text-blue-600 dark:text-cyan-300 shadow-sm transition-all duration-200">
                           <ImageIcon className="w-7 h-7" strokeWidth={1.75} />
@@ -664,18 +789,21 @@ export function AnalyzerWorkbench({
                         )}
                         <div className="flex items-center justify-between gap-3 text-[13px]">
                           <div className="min-w-0">
-                            <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">{imageFile.name}</p>
+                            <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {imageFile.name}
+                            </p>
                             <p className="text-slate-600 dark:text-slate-300 tabular-nums">
                               {imageFile.type} · {formatBytes(imageFile.size)}
                             </p>
                           </div>
                           <button
                             type="button"
+                            disabled={isAnalyzing}
                             onClick={() => {
                               setImageFile(null);
                               if (imageInputRef.current) imageInputRef.current.value = '';
                             }}
-                            className="p-2 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors cursor-pointer"
+                            className="p-2 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                             aria-label="Remove image"
                           >
                             <Trash2 className="w-4 h-4" strokeWidth={1.75} />
@@ -713,14 +841,16 @@ export function AnalyzerWorkbench({
                       ref={videoInputRef}
                       type="file"
                       accept="video/mp4,video/webm,video/quicktime"
+                      disabled={isAnalyzing}
                       onChange={(e) => handleVideoPick(e.target.files?.[0])}
                       className="hidden"
                     />
                     {!videoFile ? (
                       <button
                         type="button"
+                        disabled={isAnalyzing}
                         onClick={() => videoInputRef.current?.click()}
-                        className="w-full py-5 flex flex-col items-center justify-center gap-2.5 text-center cursor-pointer"
+                        className="w-full py-5 flex flex-col items-center justify-center gap-2.5 text-center disabled:opacity-60 cursor-pointer"
                       >
                         <span className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600/12 to-cyan-500/18 dark:from-blue-500/20 dark:to-cyan-400/20 border border-blue-200/80 dark:border-cyan-400/25 group-hover:border-blue-400 dark:group-hover:border-cyan-400/60 group-hover:scale-105 flex items-center justify-center text-blue-600 dark:text-cyan-300 shadow-sm transition-all duration-200">
                           <VideoIcon className="w-7 h-7" strokeWidth={1.75} />
@@ -743,18 +873,21 @@ export function AnalyzerWorkbench({
                         )}
                         <div className="flex items-center justify-between gap-3 text-[13px]">
                           <div className="min-w-0">
-                            <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">{videoFile.name}</p>
+                            <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {videoFile.name}
+                            </p>
                             <p className="text-slate-600 dark:text-slate-300 tabular-nums">
                               {videoFile.type} · {formatBytes(videoFile.size)}
                             </p>
                           </div>
                           <button
                             type="button"
+                            disabled={isAnalyzing}
                             onClick={() => {
                               setVideoFile(null);
                               if (videoInputRef.current) videoInputRef.current.value = '';
                             }}
-                            className="p-2 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 rounded-lg transition-colors cursor-pointer"
+                            className="p-2 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                             aria-label="Remove video"
                           >
                             <Trash2 className="w-4 h-4" strokeWidth={1.75} />
@@ -767,7 +900,9 @@ export function AnalyzerWorkbench({
               </div>
 
               {pasteNotice && (
-                <p className="text-[13px] font-medium text-blue-600 dark:text-cyan-300">{pasteNotice}</p>
+                <p className="text-[13px] font-medium text-blue-600 dark:text-cyan-300">
+                  {pasteNotice}
+                </p>
               )}
             </div>
           )}
@@ -789,12 +924,12 @@ export function AnalyzerWorkbench({
           type="button"
           disabled={isAnalyzing || isFetchingUrl}
           onClick={handleAnalyze}
-          className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 text-base font-bold text-white bg-gradient-to-r from-blue-600 via-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.55)] hover:shadow-[0_14px_32px_-6px_rgba(37,99,235,0.7)] active:scale-[0.985] disabled:opacity-60 rounded-xl transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 text-base font-bold text-white bg-gradient-to-r from-blue-600 via-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.55)] hover:shadow-[0_14px_32px_-6px_rgba(37,99,235,0.7)] active:scale-[0.985] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer"
         >
           {isAnalyzing ? (
             <>
               <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />
-              <span>Scoring in real time…</span>
+              <span>Analyzing…</span>
             </>
           ) : (
             <>
@@ -843,76 +978,6 @@ export function AnalyzerWorkbench({
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" strokeWidth={1.75} />
           <span>{error}</span>
-        </div>
-      )}
-
-      {/* Real-Time Streaming Progress & Live Partial Score */}
-      {isAnalyzing && (
-        <div className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 grid grid-cols-1 md:grid-cols-[220px_1fr] gap-6 items-center">
-          <div className="flex justify-center">
-            <TrustGauge
-              score={livePartialScore ?? 50}
-              label={livePartialScore !== null ? 'Live Partial Score' : 'Initializing…'}
-            />
-          </div>
-
-          <div className="space-y-4">
-            <div className="space-y-2">
-              {stages.map((s) => (
-                <div key={s.step} className="flex items-center gap-2.5 text-sm">
-                  {s.status === 'done' ? (
-                    <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-cyan-400 shrink-0" strokeWidth={1.75} />
-                  ) : (
-                    <Loader2 className="w-4 h-4 text-blue-600 dark:text-cyan-400 animate-spin shrink-0" strokeWidth={1.75} />
-                  )}
-                  <span
-                    className={
-                      s.status === 'done'
-                        ? 'text-slate-700 dark:text-slate-300'
-                        : 'text-slate-900 dark:text-white font-semibold'
-                    }
-                  >
-                    0{s.step}. {s.label}
-                  </span>
-                  {s.detail && <span className="text-[13px] text-slate-600 dark:text-slate-400">· {s.detail}</span>}
-                </div>
-              ))}
-            </div>
-
-            {liveModalities.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/80 dark:border-white/[0.08]">
-                {liveModalities.map((m) => (
-                  <div
-                    key={m.modality}
-                    className="p-3.5 rounded-2xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#070B14]/75 space-y-1"
-                  >
-                    <div className="flex items-center justify-between text-[13px]">
-                      <span className="font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-                        {m.modality}
-                      </span>
-                      <span className={`font-mono font-bold tabular-nums ${verdictTextClass(m.verdict)}`}>
-                        {m.score} / 100
-                      </span>
-                    </div>
-                    <p className="text-[13px] text-slate-600 dark:text-slate-300 line-clamp-2">{m.summary}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {liveEvidence && (
-              <div className="flex items-center gap-2 text-[13px] text-slate-600 dark:text-slate-300">
-                <Search className="w-4 h-4 text-blue-600 dark:text-cyan-400 shrink-0" strokeWidth={1.75} />
-                <span className="tabular-nums">
-                  Retrieved {liveEvidence.newsCount} news · {liveEvidence.webCount} web ·{' '}
-                  {liveEvidence.factChecksCount} fact-checks · {liveEvidence.refsCount} references
-                  {liveEvidence.headlinePercent !== null
-                    ? ` · Closest headline ${liveEvidence.headlinePercent}%`
-                    : ''}
-                </span>
-              </div>
-            )}
-          </div>
         </div>
       )}
     </section>
