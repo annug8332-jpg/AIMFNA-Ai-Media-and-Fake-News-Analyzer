@@ -157,11 +157,13 @@ export default function App() {
     skippedNicknameUidRef.current = null;
   };
 
-  const handleAnalysisStart = (isRetry = false) => {
+  const handleAnalysisStart = (options?: { isRetry?: boolean; mode?: 'quick' | 'full' }) => {
+    const isRetry = Boolean(options?.isRetry);
+    const analysisMode = options?.mode || 'full';
     setActiveReport(null);
     setActiveSavedId(null);
     setStage2Error(null);
-    setIsStage2Loading(true);
+    setIsStage2Loading(analysisMode === 'full' || isRetry);
     if (!isRetry) {
       setQuickVerdict(null);
       setIsQuickLoading(true);
@@ -176,6 +178,11 @@ export default function App() {
     setIsQuickLoading(false);
   };
 
+  const handleQuickComplete = () => {
+    setIsQuickLoading(false);
+    setIsStage2Loading(false);
+  };
+
   const handleStage2Error = (message: string) => {
     setIsQuickLoading(false);
     setIsStage2Loading(false);
@@ -187,6 +194,15 @@ export default function App() {
     setIsStage2Loading(false);
     setStage2Error(null);
     setQuickVerdict(null);
+  };
+
+  const handleClearResults = () => {
+    setActiveReport(null);
+    setActiveSavedId(null);
+    setQuickVerdict(null);
+    setIsQuickLoading(false);
+    setIsStage2Loading(false);
+    setStage2Error(null);
   };
 
   const handleReportComplete = async (
@@ -365,8 +381,10 @@ export default function App() {
                 onRequireVerification={openAuthModal}
                 onAnalysisStart={handleAnalysisStart}
                 onQuickVerdict={handleQuickVerdict}
+                onQuickComplete={handleQuickComplete}
                 onStage2Error={handleStage2Error}
                 onAnalysisAbort={handleAnalysisAbort}
+                onClearResults={handleClearResults}
                 onReportComplete={handleReportComplete}
               />
 
@@ -379,6 +397,7 @@ export default function App() {
                     isQuickLoading={isQuickLoading}
                     isStage2Loading={isStage2Loading}
                     stage2Error={stage2Error}
+                    onGenerateDetailedReport={() => setRetryDetailedSignal((n) => n + 1)}
                     onRetryDetailedReport={() => setRetryDetailedSignal((n) => n + 1)}
                     uid={user?.uid || null}
                     isEmailVerified={isEmailVerified}

@@ -31,10 +31,12 @@ interface AnalyzerWorkbenchProps {
   retryDetailedSignal?: number;
   onRequireSignIn: () => void;
   onRequireVerification: () => void;
-  onAnalysisStart: (isRetry?: boolean) => void;
+  onAnalysisStart: (options?: { isRetry?: boolean; mode?: 'quick' | 'full' }) => void;
   onQuickVerdict: (qv: QuickVerdict) => void;
+  onQuickComplete?: () => void;
   onStage2Error: (message: string) => void;
   onAnalysisAbort: () => void;
+  onClearResults?: () => void;
   onReportComplete: (
     report: TrustReport,
     options?: { quickVerdict?: QuickVerdict; fromCache?: boolean },
@@ -53,8 +55,24 @@ const DEMOS = [
 ];
 
 const BARE_URL_RE = /^https?:\/\/[^\s]+$/i;
+const EMBEDDED_URL_RE = /https?:\/\/[^\s<>"']+/i;
 const MAX_CLIENT_CACHE = 50;
 const clientTextCache = new Map<string, CachedAnalysis>();
+
+function extractUrlFromInput(raw: string): string | null {
+  const match = raw.trim().match(EMBEDDED_URL_RE);
+  if (!match) return null;
+  const cleaned = match[0].replace(/[.,;!?)\]]+$/, '');
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 function normalizeCacheKey(text: string): string {
   return text.trim().replace(/\s+/g, ' ');
@@ -98,8 +116,10 @@ export function AnalyzerWorkbench({
   onRequireVerification,
   onAnalysisStart,
   onQuickVerdict,
+  onQuickComplete,
   onStage2Error,
   onAnalysisAbort,
+  onClearResults,
   onReportComplete,
 }: AnalyzerWorkbenchProps) {
   const [mode, setMode] = useState<InputMode>('combined');
@@ -118,10 +138,13 @@ export function AnalyzerWorkbench({
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [activeAnalysisMode, setActiveAnalysisMode] = useState<'quick' | 'full'>('quick');
   const [error, setError] = useState<string | null>(null);
 
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const lastSubmissionRef = useRef<{
     text: string;
     image: File | null;
@@ -129,6 +152,12 @@ export function AnalyzerWorkbench({
     quickVerdict: QuickVerdict | null;
   } | null>(null);
   const lastHandledRetryRef = useRef(0);
+
+  useEffect(() => {
+    if (error && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [error]);
 
   useEffect(() => {
     if (!imageFile) {
@@ -236,10 +265,13 @@ export function AnalyzerWorkbench({
       onRequireVerification();
       return null;
     }
-    const clean = rawUrl.trim();
-    if (!BARE_URL_RE.test(clean)) {
+    const clean = extractUrlFromInput(rawUrl);
+    if (!clean) {
       setError('Enter a valid http:// or https:// news article URL.');
       return null;
+    }
+    if (clean !== articleUrl) {
+      setArticleUrl(clean);
     }
 
     setError(null);
@@ -280,6 +312,13 @@ export function AnalyzerWorkbench({
   };
 
   const handleClear = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    lastSubmissionRef.current = null;
+    setIsAnalyzing(false);
+    setIsFetchingUrl(false);
     setArticleUrl('');
     setImportedNote(null);
     setPasteNotice(null);
@@ -289,13 +328,15 @@ export function AnalyzerWorkbench({
     setError(null);
     if (imageInputRef.current) imageInputRef.current.value = '';
     if (videoInputRef.current) videoInputRef.current.value = '';
+    onClearResults?.();
   };
 
   const executeAnalysisStream = useCallback(
     async (
       payload: { text: string; image: File | null; video: File | null },
-      isStage2Retry: boolean,
+      options: { isStage2Retry: boolean; analysisMode: 'quick' | 'full' },
     ) => {
+      const { isStage2Retry, analysisMode } = options;
       if (!auth.currentUser) {
         onRequireSignIn();
         return;
@@ -309,9 +350,18 @@ export function AnalyzerWorkbench({
       const isTextOnly = activeText.length >= 10 && !activeImage && !activeVideo;
 
       // Instant memory cache hit for repeated identical text
-      if (isTextOnly && !isStage2Retry) {
+      if (isTextOnly) {
         const cached = getClientCachedText(activeText);
         if (cached) {
+          if (analysisMode === 'quick' && !isStage2Retry) {
+            onAnalysisStart({ isRetry: false, mode: 'quick' });
+            onQuickVerdict(cached.quickVerdict);
+            if (lastSubmissionRef.current) {
+              lastSubmissionRef.current.quickVerdict = cached.quickVerdict;
+            }
+            onQuickComplete?.();
+            return;
+          }
           onReportComplete(cached.report, {
             quickVerdict: cached.quickVerdict,
             fromCache: true,
@@ -320,9 +370,16 @@ export function AnalyzerWorkbench({
         }
       }
 
+      setActiveAnalysisMode(analysisMode);
       setIsAnalyzing(true);
       setError(null);
-      onAnalysisStart(isStage2Retry);
+      onAnalysisStart({ isRetry: isStage2Retry, mode: analysisMode });
+
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
       let receivedQuickVerdict: QuickVerdict | null = isStage2Retry
         ? lastSubmissionRef.current?.quickVerdict || null
@@ -332,12 +389,14 @@ export function AnalyzerWorkbench({
 
       try {
         const token = await auth.currentUser.getIdToken();
+        if (controller.signal.aborted) return;
         const hasMedia = Boolean(activeImage || activeVideo);
 
         let response: Response;
         if (hasMedia) {
           const formData = new FormData();
           if (activeText) formData.append('text', activeText);
+          formData.append('analysisMode', analysisMode);
           if (isStage2Retry) formData.append('skipQuickVerdict', 'true');
           if (activeImage) formData.append('image', activeImage);
           if (activeVideo) formData.append('video', activeVideo);
@@ -348,6 +407,7 @@ export function AnalyzerWorkbench({
               Authorization: `Bearer ${token}`,
             },
             body: formData,
+            signal: controller.signal,
           });
         } else {
           response = await fetch('/api/analyze', {
@@ -358,8 +418,10 @@ export function AnalyzerWorkbench({
             },
             body: JSON.stringify({
               text: activeText,
+              analysisMode,
               ...(isStage2Retry ? { skipQuickVerdict: true } : {}),
             }),
+            signal: controller.signal,
           });
         }
 
@@ -376,6 +438,49 @@ export function AnalyzerWorkbench({
         const decoder = new TextDecoder();
         let buffer = '';
 
+        const processFrame = (frame: string) => {
+          const dataLines = frame
+            .split(/\r?\n/)
+            .filter((l) => l.startsWith('data:'))
+            .map((l) => l.slice(5).trimStart());
+          if (!dataLines.length) return;
+          const payloadStr = dataLines.join('\n').trim();
+          if (!payloadStr) return;
+
+          let event: StreamProgressEvent;
+          try {
+            event = JSON.parse(payloadStr) as StreamProgressEvent;
+          } catch {
+            return;
+          }
+
+          if (event.type === 'quick_verdict' && event.quickVerdict) {
+            receivedQuickVerdict = event.quickVerdict;
+            if (lastSubmissionRef.current) {
+              lastSubmissionRef.current.quickVerdict = event.quickVerdict;
+            }
+            onQuickVerdict(event.quickVerdict);
+          } else if (event.type === 'stage2_error') {
+            stage2ErrorSent = true;
+            onStage2Error(event.error || 'Detailed report could not be completed.');
+          } else if (event.type === 'complete' && event.report) {
+            completedReport = true;
+            if (isTextOnly) {
+              const cachedQuickVerdict: QuickVerdict = receivedQuickVerdict || {
+                verdict: event.report.verdict,
+                reason: event.report.summary.split(/\s+/).slice(0, 20).join(' '),
+              };
+              setClientCachedText(activeText, {
+                quickVerdict: cachedQuickVerdict,
+                report: event.report,
+              });
+            }
+            onReportComplete(event.report);
+          } else if (event.type === 'error') {
+            throw new Error(event.error || 'Real-time analysis failed.');
+          }
+        };
+
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -385,39 +490,25 @@ export function AnalyzerWorkbench({
           buffer = frames.pop() || '';
 
           for (const frame of frames) {
-            const line = frame.split(/\r?\n/).find((l) => l.startsWith('data: '));
-            if (!line) continue;
-            const event = JSON.parse(line.slice(6)) as StreamProgressEvent;
-
-            if (event.type === 'quick_verdict' && event.quickVerdict) {
-              receivedQuickVerdict = event.quickVerdict;
-              if (lastSubmissionRef.current) {
-                lastSubmissionRef.current.quickVerdict = event.quickVerdict;
-              }
-              onQuickVerdict(event.quickVerdict);
-            } else if (event.type === 'stage2_error') {
-              stage2ErrorSent = true;
-              onStage2Error(event.error || 'Detailed report could not be completed.');
-            } else if (event.type === 'complete' && event.report) {
-              completedReport = true;
-              if (isTextOnly) {
-                const cachedQuickVerdict: QuickVerdict = receivedQuickVerdict || {
-                  verdict: event.report.verdict,
-                  reason: event.report.summary.split(/\s+/).slice(0, 20).join(' '),
-                };
-                setClientCachedText(activeText, {
-                  quickVerdict: cachedQuickVerdict,
-                  report: event.report,
-                });
-              }
-              onReportComplete(event.report);
-            } else if (event.type === 'error') {
-              throw new Error(event.error || 'Real-time analysis failed.');
-            }
+            processFrame(frame);
           }
         }
 
-        if (!completedReport && !stage2ErrorSent) {
+        // Flush any trailing UTF-8 bytes or final SSE frame if stream closed without trailing blank line
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const frame of buffer.split(/\r?\n\r?\n/)) {
+            if (frame.trim()) processFrame(frame);
+          }
+        }
+
+        if (analysisMode === 'quick') {
+          if (receivedQuickVerdict) {
+            onQuickComplete?.();
+          } else {
+            throw new Error('Quick verdict stream ended unexpectedly. Please try again.');
+          }
+        } else if (!completedReport && !stage2ErrorSent) {
           if (receivedQuickVerdict || isStage2Retry) {
             onStage2Error('Detailed report stream ended unexpectedly. Please retry.');
           } else {
@@ -425,6 +516,9 @@ export function AnalyzerWorkbench({
           }
         }
       } catch (err) {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
         const rawMsg = err instanceof Error ? err.message : 'Unable to complete verification.';
         const friendlyMsg =
           rawMsg === 'Failed to fetch'
@@ -444,12 +538,16 @@ export function AnalyzerWorkbench({
           setError(friendlyMsg);
         }
       } finally {
-        setIsAnalyzing(false);
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+          setIsAnalyzing(false);
+        }
       }
     },
     [
       onAnalysisAbort,
       onAnalysisStart,
+      onQuickComplete,
       onQuickVerdict,
       onReportComplete,
       onRequireSignIn,
@@ -468,13 +566,13 @@ export function AnalyzerWorkbench({
             image: lastSubmissionRef.current.image,
             video: lastSubmissionRef.current.video,
           },
-          true,
+          { isStage2Retry: true, analysisMode: 'full' },
         );
       }
     }
   }, [executeAnalysisStream, isAnalyzing, isFetchingUrl, retryDetailedSignal]);
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (requestedMode: 'quick' | 'full' = 'quick') => {
     if (isAnalyzing || isFetchingUrl) return;
     setError(null);
     if (!isSignedIn || !auth.currentUser) {
@@ -490,7 +588,7 @@ export function AnalyzerWorkbench({
     const activeImage = mode === 'text' || mode === 'video' ? null : imageFile;
     const activeVideo = mode === 'text' || mode === 'image' ? null : videoFile;
 
-    // Auto-fetch if user entered a bare news URL directly in the claim box or URL bar
+    // Auto-fetch if user entered a bare news URL (or short share snippet + URL) directly in the claim box or URL bar
     if (showText && !activeText && articleUrl.trim()) {
       const fetched = await fetchArticleText(articleUrl);
       if (!fetched) return;
@@ -499,6 +597,14 @@ export function AnalyzerWorkbench({
       const fetched = await fetchArticleText(activeText);
       if (!fetched) return;
       activeText = fetched;
+    } else if (showText) {
+      const embedded = extractUrlFromInput(activeText);
+      const nonUrlText = embedded ? activeText.replace(embedded, '').trim() : activeText;
+      if (embedded && nonUrlText.length < 25) {
+        const fetched = await fetchArticleText(embedded);
+        if (!fetched) return;
+        activeText = fetched;
+      }
     }
 
     if (activeText.length < 10 && !activeImage && !activeVideo) {
@@ -515,7 +621,7 @@ export function AnalyzerWorkbench({
 
     await executeAnalysisStream(
       { text: activeText, image: activeImage, video: activeVideo },
-      false,
+      { isStage2Retry: false, analysisMode: requestedMode },
     );
   };
 
@@ -630,7 +736,21 @@ export function AnalyzerWorkbench({
                     type="url"
                     value={articleUrl}
                     disabled={isAnalyzing || isFetchingUrl}
-                    onChange={(e) => setArticleUrl(e.target.value)}
+                    onChange={(e) => {
+                      setArticleUrl(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData('text') || '';
+                      const extracted = extractUrlFromInput(pasted);
+                      if (!extracted) return;
+                      e.preventDefault();
+                      setArticleUrl(extracted);
+                      setError(null);
+                      if (isSignedIn && isEmailVerified && !isAnalyzing && !isFetchingUrl) {
+                        void fetchArticleText(extracted);
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -695,7 +815,7 @@ export function AnalyzerWorkbench({
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     if (!isAnalyzing && !isFetchingUrl) {
-                      void handleAnalyze();
+                      void handleAnalyze('quick');
                     }
                   }
                 }}
@@ -725,7 +845,13 @@ export function AnalyzerWorkbench({
                   ))}
                 </div>
                 <span className="text-[13px] text-slate-600 dark:text-slate-400">
-                  Enter to analyze · Shift+Enter for new line
+                  {!isAnalyzing && (text.trim().length >= 10 || articleUrl.trim().length > 0)
+                    ? !isSignedIn
+                      ? 'Click Sign in to Analyze below'
+                      : !isEmailVerified
+                        ? 'Verify email to Analyze below'
+                        : 'Press Enter or click Analyze & Score'
+                    : 'Enter to analyze · Shift+Enter for new line'}
                 </span>
               </div>
             </div>
@@ -914,45 +1040,76 @@ export function AnalyzerWorkbench({
         </motion.div>
       </AnimatePresence>
 
+      {error && (
+        <div
+          ref={errorRef}
+          role="alert"
+          className="flex items-start gap-2.5 p-4 rounded-xl border border-red-300/90 dark:border-red-500/40 bg-red-50/90 dark:bg-red-500/10 text-sm text-red-700 dark:text-red-300"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" strokeWidth={1.75} />
+          <span>{error}</span>
+        </div>
+      )}
+
       {/* Action Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200/80 dark:border-white/[0.08]">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pt-4 border-t border-slate-200/80 dark:border-white/[0.08]">
         <button
           type="button"
-          disabled={isAnalyzing || isFetchingUrl}
           onClick={handleClear}
-          className="px-3.5 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/60 active:scale-[0.98] rounded-xl transition-all duration-200 disabled:opacity-50 cursor-pointer"
+          className="px-3.5 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/60 active:scale-[0.98] rounded-xl transition-all duration-200 self-start cursor-pointer"
         >
           Clear
         </button>
 
-        <button
-          type="button"
-          disabled={isAnalyzing || isFetchingUrl}
-          onClick={handleAnalyze}
-          className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 text-base font-bold text-white bg-gradient-to-r from-blue-600 via-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.55)] hover:shadow-[0_14px_32px_-6px_rgba(37,99,235,0.7)] active:scale-[0.985] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          {isAnalyzing ? (
-            <>
-              <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />
-              <span>Analyzing…</span>
-            </>
-          ) : (
-            <>
-              {isSignedIn && isEmailVerified ? (
-                <Sparkles className="w-5 h-5" strokeWidth={1.75} />
-              ) : (
-                <Upload className="w-5 h-5" strokeWidth={1.75} />
-              )}
-              <span>
-                {!isSignedIn
-                  ? 'Sign in to Analyze'
-                  : !isEmailVerified
-                    ? 'Verify email to Analyze'
-                    : 'Analyze & Score'}
-              </span>
-            </>
-          )}
-        </button>
+        <div className="flex flex-col items-stretch sm:items-end gap-2 w-full sm:w-auto">
+          <button
+            type="button"
+            disabled={isAnalyzing || isFetchingUrl}
+            onClick={() => void handleAnalyze('quick')}
+            className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 text-base font-bold text-white bg-gradient-to-r from-blue-600 via-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.55)] hover:shadow-[0_14px_32px_-6px_rgba(37,99,235,0.7)] active:scale-[0.985] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {isAnalyzing && activeAnalysisMode === 'quick' ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />
+                <span>Checking quick verdict…</span>
+              </>
+            ) : (
+              <>
+                {isSignedIn && isEmailVerified ? (
+                  <Sparkles className="w-5 h-5" strokeWidth={1.75} />
+                ) : (
+                  <Upload className="w-5 h-5" strokeWidth={1.75} />
+                )}
+                <span>
+                  {!isSignedIn
+                    ? 'Sign in to Analyze'
+                    : !isEmailVerified
+                      ? 'Verify email to Analyze'
+                      : 'Analyze & Score'}
+                </span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={isAnalyzing || isFetchingUrl}
+            onClick={() => void handleAnalyze('full')}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-white/80 dark:bg-slate-900/70 hover:bg-blue-50/90 dark:hover:bg-blue-500/15 border border-slate-300/90 dark:border-white/15 hover:border-blue-500/70 dark:hover:border-cyan-400/55 active:scale-[0.985] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {isAnalyzing && activeAnalysisMode === 'full' ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-cyan-400" strokeWidth={1.75} />
+                <span>Generating score &amp; report…</span>
+              </>
+            ) : (
+              <>
+                <FileText className="w-4 h-4 text-blue-600 dark:text-cyan-400" strokeWidth={1.75} />
+                <span>Score with Detailed Report</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {isSignedIn && !isEmailVerified && (
@@ -973,16 +1130,6 @@ export function AnalyzerWorkbench({
           >
             Verify / Resend email
           </button>
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 p-4 rounded-xl border border-red-300/90 dark:border-red-500/40 bg-red-50/90 dark:bg-red-500/10 text-sm text-red-700 dark:text-red-300"
-        >
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" strokeWidth={1.75} />
-          <span>{error}</span>
         </div>
       )}
     </section>

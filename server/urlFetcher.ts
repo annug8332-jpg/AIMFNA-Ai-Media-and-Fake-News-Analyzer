@@ -108,9 +108,16 @@ function decodeHtmlEntities(input: string): string {
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#39;|&apos;|&rsquo;|&lsquo;/gi, "'")
+    .replace(/&ldquo;|&rdquo;/gi, '"')
+    .replace(/&ndash;|&mdash;/gi, '-')
+    .replace(/&hellip;/gi, '...')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : '';
+    })
     .replace(/&#(\d+);/g, (_m, dec) => {
       const code = Number(dec);
       return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : '';
@@ -143,11 +150,68 @@ function extractMetaContent(html: string, keys: string[]): string {
   return '';
 }
 
+function collectJsonLdNodes(value: unknown, out: Array<Record<string, unknown>>): void {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectJsonLdNodes(item, out);
+    return;
+  }
+  const obj = value as Record<string, unknown>;
+  out.push(obj);
+  if (obj['@graph']) {
+    collectJsonLdNodes(obj['@graph'], out);
+  }
+}
+
+function extractJsonLdArticle(html: string): { title: string; description: string; body: string } {
+  let title = '';
+  let description = '';
+  let body = '';
+
+  for (const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    const raw = m[1]?.trim();
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const nodes: Array<Record<string, unknown>> = [];
+      collectJsonLdNodes(parsed, nodes);
+      for (const node of nodes) {
+        const rawType = node['@type'];
+        const types = Array.isArray(rawType) ? rawType.map(String) : rawType ? [String(rawType)] : [];
+        const isArticle = types.some((t) =>
+          /Article|NewsArticle|ReportageNewsArticle|LiveBlogPosting|BlogPosting/i.test(t),
+        );
+        if (!isArticle && typeof node.articleBody !== 'string') continue;
+
+        if (!title && typeof node.headline === 'string') {
+          title = stripTags(node.headline);
+        }
+        if (!description && typeof node.description === 'string') {
+          description = stripTags(node.description);
+        }
+        if (typeof node.articleBody === 'string') {
+          const cleanedBody = stripTags(node.articleBody);
+          if (cleanedBody.length > body.length) {
+            body = cleanedBody;
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks
+    }
+  }
+
+  return { title, description, body };
+}
+
 function extractReadableArticle(html: string): { title: string; description: string; excerpt: string } {
+  const jsonLd = extractJsonLdArticle(html);
   const ogTitle = extractMetaContent(html, ['og:title', 'twitter:title']);
   const rawTitleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const title = ogTitle || (rawTitleMatch ? stripTags(rawTitleMatch[1]) : '');
-  const description = extractMetaContent(html, ['og:description', 'description', 'twitter:description']);
+  const title = ogTitle || jsonLd.title || (rawTitleMatch ? stripTags(rawTitleMatch[1]) : '');
+  const description =
+    extractMetaContent(html, ['og:description', 'description', 'twitter:description']) ||
+    jsonLd.description;
 
   const cleanedHtml = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -173,7 +237,11 @@ function extractReadableArticle(html: string): { title: string; description: str
     if (paragraphs.join(' ').length >= 2600) break;
   }
 
-  const excerpt = (paragraphs.length ? paragraphs.join('\n\n') : stripTags(scopeHtml)).slice(0, 2600);
+  const domExcerpt = (paragraphs.length ? paragraphs.join('\n\n') : stripTags(scopeHtml)).slice(0, 2600);
+  const excerpt =
+    jsonLd.body.length >= 120 && jsonLd.body.length >= domExcerpt.length * 0.6
+      ? jsonLd.body.slice(0, 2600)
+      : domExcerpt;
   return { title, description, excerpt };
 }
 
@@ -200,8 +268,8 @@ async function readLimitedText(res: Response, maxBytes = 1_500_000): Promise<str
   return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
 }
 
-export async function fetchNewsArticleFromUrl(rawUrl: string): Promise<FetchedArticleResult> {
-  let currentUrl = await assertSafePublicUrl(rawUrl);
+async function fetchWithRedirects(startUrl: URL, userAgent: string): Promise<{ response: Response; finalUrl: URL }> {
+  let currentUrl = startUrl;
   let response: Response | null = null;
 
   for (let hop = 0; hop <= 3; hop++) {
@@ -209,8 +277,9 @@ export async function fetchNewsArticleFromUrl(rawUrl: string): Promise<FetchedAr
       method: 'GET',
       redirect: 'manual',
       headers: {
-        'User-Agent': 'AIMFNA/2.0 (Article Verification Fetcher)',
+        'User-Agent': userAgent,
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+        'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
       },
       signal: AbortSignal.timeout(8000),
     });
@@ -227,8 +296,30 @@ export async function fetchNewsArticleFromUrl(rawUrl: string): Promise<FetchedAr
     break;
   }
 
-  if (!response || !response.ok) {
-    throw new Error(`Could not fetch the article page (HTTP ${response?.status || 'error'}). Some publishers block automated readers—paste the headline or excerpt directly.`);
+  if (!response) {
+    throw new Error('Could not reach the article page.');
+  }
+
+  return { response, finalUrl: currentUrl };
+}
+
+export async function fetchNewsArticleFromUrl(rawUrl: string): Promise<FetchedArticleResult> {
+  const initialUrl = await assertSafePublicUrl(rawUrl);
+  let { response, finalUrl: currentUrl } = await fetchWithRedirects(
+    initialUrl,
+    'AIMFNA/2.0 (Article Verification Fetcher)',
+  );
+
+  // Some news publishers return 403/406 to custom bot User-Agents; retry once with standard browser headers
+  if (response.status === 403 || response.status === 406) {
+    ({ response, finalUrl: currentUrl } = await fetchWithRedirects(
+      initialUrl,
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    ));
+  }
+
+  if (!response.ok) {
+    throw new Error(`Could not fetch the article page (HTTP ${response.status || 'error'}). Some publishers block automated readers—paste the headline or excerpt directly.`);
   }
 
   const contentType = (response.headers.get('content-type') || '').toLowerCase();

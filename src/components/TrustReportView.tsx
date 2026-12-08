@@ -20,7 +20,12 @@ import { useState } from 'react';
 import { submitAnalysisFeedback } from '../lib/firestoreStore';
 import type { ModalityKind, QuickVerdict, TrustReport, Verdict } from '../types/analysis';
 import { MethodologyGuide } from './MethodologySection';
-import { formatVerdictLabel, TrustGauge, verdictForScore, verdictTextClass } from './TrustGauge';
+import {
+  formatVerdictLabel,
+  TrustGauge,
+  verdictForScore,
+  verdictTextClass,
+} from './TrustGauge';
 
 interface TrustReportViewProps {
   report: TrustReport | null;
@@ -28,6 +33,7 @@ interface TrustReportViewProps {
   isQuickLoading?: boolean;
   isStage2Loading?: boolean;
   stage2Error?: string | null;
+  onGenerateDetailedReport?: () => void;
   onRetryDetailedReport?: () => void;
   uid: string | null;
   isEmailVerified?: boolean;
@@ -85,6 +91,7 @@ export function TrustReportView({
   isQuickLoading = false,
   isStage2Loading = false,
   stage2Error = null,
+  onGenerateDetailedReport,
   onRetryDetailedReport,
   uid,
   isEmailVerified = false,
@@ -253,6 +260,32 @@ export function TrustReportView({
             </div>
           </div>
         </div>
+      )}
+
+      {/* On-demand Detailed Report generation trigger after Quick Verdict */}
+      {!report && quickVerdict && !isStage2Loading && !stage2Error && (onGenerateDetailedReport || onRetryDetailedReport) && (
+        <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border border-slate-200/90 dark:border-white/[0.1] bg-slate-50/80 dark:bg-[#070B14]/70">
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600 dark:text-cyan-400">
+              Detailed Report
+            </p>
+            <p className="text-sm sm:text-[15px] font-semibold text-slate-900 dark:text-white">
+              Want full source links, 4-factor breakdown, and methodology?
+            </p>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+              Cross-checks Google News, web citations, fact-checks, and claims on demand.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onGenerateDetailedReport || onRetryDetailedReport}
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-[0_8px_22px_-6px_rgba(37,99,235,0.55)] active:scale-[0.985] rounded-xl transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileText className="w-4 h-4" strokeWidth={1.85} />
+            <span>Generate Detailed Report</span>
+          </button>
+        </section>
       )}
 
       {/* Stage 2 Skeleton Loaders while detailed report is generating */}

@@ -241,6 +241,8 @@ async function startServer() {
       const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
       const skipQuickVerdict =
         req.body?.skipQuickVerdict === true || req.body?.skipQuickVerdict === 'true';
+      const analysisMode: 'quick' | 'full' =
+        req.body?.analysisMode === 'quick' ? 'quick' : 'full';
       if (rawText.length > 4000) {
         res.status(400).json({ error: 'Text exceeds maximum length of 4,000 characters.' });
         return;
@@ -301,6 +303,7 @@ async function startServer() {
           {
             text: rawText || undefined,
             skipQuickVerdict,
+            mode: analysisMode,
             image: imageFile
               ? {
                   buffer: imageFile.buffer,
