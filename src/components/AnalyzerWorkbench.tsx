@@ -425,12 +425,17 @@ export function AnalyzerWorkbench({
           }
         }
       } catch (err) {
-        console.error('Analyze request failed:', err);
         const rawMsg = err instanceof Error ? err.message : 'Unable to complete verification.';
         const friendlyMsg =
           rawMsg === 'Failed to fetch'
             ? 'Could not reach the analysis server (network or proxy connection interrupted). Please retry.'
             : rawMsg;
+
+        if (/limit reached|rate limit|high demand|temporarily|retry in a few seconds/i.test(friendlyMsg)) {
+          console.warn('Analyze temporary notice:', friendlyMsg);
+        } else {
+          console.error('Analyze request failed:', err);
+        }
 
         if (receivedQuickVerdict || isStage2Retry) {
           onStage2Error(friendlyMsg);

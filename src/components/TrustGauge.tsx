@@ -14,6 +14,11 @@ export function verdictForScore(score: number): Verdict {
   return 'Reliable';
 }
 
+export function formatVerdictLabel(verdict: Verdict): string {
+  if (verdict === 'Reliable') return 'Reliable (Real)';
+  return verdict;
+}
+
 export function verdictColor(score: number): string {
   const rounded = Math.round(score);
   if (rounded < 40) return '#EF4444';
@@ -27,7 +32,7 @@ export function verdictTextClass(verdict: Verdict): string {
   return 'text-emerald-600 dark:text-emerald-400';
 }
 
-export function TrustGauge({ score, verdict, label = 'Authenticity Score' }: TrustGaugeProps) {
+export function TrustGauge({ score, verdict, label = 'Text Trust Score' }: TrustGaugeProps) {
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
   const radius = 80;
   const circumference = Math.PI * radius;
@@ -38,9 +43,9 @@ export function TrustGauge({ score, verdict, label = 'Authenticity Score' }: Tru
     <div className="flex flex-col items-center justify-center w-56 shrink-0">
       {verdict && (
         <div
-          className={`mb-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-center ${verdictTextClass(verdict)}`}
+          className={`mb-2 text-xl sm:text-2xl font-extrabold tracking-tight text-center ${verdictTextClass(verdict)}`}
         >
-          {verdict}
+          {formatVerdictLabel(verdict)}
         </div>
       )}
 

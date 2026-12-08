@@ -319,12 +319,19 @@ async function startServer() {
           emit,
         );
       } catch (err) {
-        console.error('Analysis error:', err);
         let formatted = 'Analysis failed. Please try again.';
         try {
-          const { formatGeminiError } = await import('./server/analyzer.ts');
+          const { formatGeminiError, isQuotaOrRateLimitError, isTransientServerError } = await import(
+            './server/analyzer.ts'
+          );
           formatted = formatGeminiError(err);
+          if (isQuotaOrRateLimitError(err) || isTransientServerError(err)) {
+            console.warn('Analysis temporary upstream notice:', formatted);
+          } else {
+            console.error('Analysis error:', err);
+          }
         } catch {
+          console.error('Analysis error:', err);
           if (err instanceof Error && err.message) formatted = err.message;
         }
         emit({ type: 'error', error: formatted });

@@ -2,19 +2,25 @@ import {
   AlertCircle,
   AlertTriangle,
   Check,
+  ChevronDown,
   ExternalLink,
   FileText,
   Image as ImageIcon,
   Loader2,
   RotateCcw,
   Share2,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
   Star,
   Video as VideoIcon,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { submitAnalysisFeedback } from '../lib/firestoreStore';
 import type { ModalityKind, QuickVerdict, TrustReport, Verdict } from '../types/analysis';
-import { TrustGauge, verdictForScore, verdictTextClass } from './TrustGauge';
+import { MethodologyGuide } from './MethodologySection';
+import { formatVerdictLabel, TrustGauge, verdictForScore, verdictTextClass } from './TrustGauge';
 
 interface TrustReportViewProps {
   report: TrustReport | null;
@@ -32,6 +38,28 @@ function modalityIcon(m: ModalityKind) {
   if (m === 'image') return <ImageIcon className="w-4 h-4 text-blue-600 dark:text-cyan-400" strokeWidth={1.75} />;
   if (m === 'video') return <VideoIcon className="w-4 h-4 text-blue-600 dark:text-cyan-400" strokeWidth={1.75} />;
   return <FileText className="w-4 h-4 text-blue-600 dark:text-cyan-400" strokeWidth={1.75} />;
+}
+
+function verdictIcon(verdict: Verdict) {
+  if (verdict === 'Fake') {
+    return (
+      <span className="w-12 h-12 rounded-2xl bg-red-100/90 dark:bg-red-500/15 border border-red-300/80 dark:border-red-500/30 flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
+        <ShieldAlert className="w-6 h-6" strokeWidth={1.85} />
+      </span>
+    );
+  }
+  if (verdict === 'Doubtful') {
+    return (
+      <span className="w-12 h-12 rounded-2xl bg-amber-100/90 dark:bg-amber-500/15 border border-amber-300/80 dark:border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+        <AlertTriangle className="w-6 h-6" strokeWidth={1.85} />
+      </span>
+    );
+  }
+  return (
+    <span className="w-12 h-12 rounded-2xl bg-emerald-100/90 dark:bg-emerald-500/15 border border-emerald-300/80 dark:border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+      <ShieldCheck className="w-6 h-6" strokeWidth={1.85} />
+    </span>
+  );
 }
 
 function claimStatusClass(status: string): string {
@@ -68,6 +96,7 @@ export function TrustReportView({
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showAllNews, setShowAllNews] = useState(false);
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
 
   // Enforce agreement between score band (70-100 Reliable, 40-69 Doubtful, 0-39 Fake) and headline verdict
   const agreedVerdict: Verdict | null = report
@@ -86,7 +115,7 @@ export function TrustReportView({
 
   const handleShare = async () => {
     if (!report || !agreedVerdict) return;
-    const summaryText = `AIMFNA Authenticity Score: ${report.trustScore}/100 (${agreedVerdict}) — ${report.summary}`;
+    const summaryText = `AIMFNA Verdict: ${formatVerdictLabel(agreedVerdict)} (Text Trust Score: ${report.trustScore}/100) — ${report.summary}`;
     if (navigator.share) {
       try {
         await navigator.share({ text: summaryText });
@@ -126,8 +155,8 @@ export function TrustReportView({
   };
 
   return (
-    <article className="aimfna-card p-5 sm:p-8 lg:p-10 space-y-8">
-      {/* Stage 1 Quick Verdict Banner (before Stage 2 completes) or Final Reconciled Top Card */}
+    <article className="aimfna-card p-5 sm:p-8 lg:p-10 space-y-7">
+      {/* Stage 1 Quick Verdict Banner or Final Clean Verdict Card */}
       {!report ? (
         <div
           className={`p-5 sm:p-7 rounded-2xl border transition-colors ${
@@ -149,67 +178,79 @@ export function TrustReportView({
               </div>
             </div>
           ) : quickVerdict ? (
-            <div className="space-y-2.5">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600 dark:text-slate-400">
-                Quick Verdict
-              </p>
-              <h3
-                className={`text-3xl sm:text-4xl font-extrabold tracking-tight ${verdictTextClass(quickVerdict.verdict)}`}
-              >
-                {quickVerdict.verdict}
-              </h3>
-              <p className="text-[15px] sm:text-base text-slate-800 dark:text-slate-200 leading-relaxed max-w-3xl">
-                {quickVerdict.reason}
-              </p>
+            <div className="flex items-start gap-4">
+              {verdictIcon(quickVerdict.verdict)}
+              <div className="space-y-2 min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600 dark:text-slate-400">
+                  Quick Verdict
+                </p>
+                <h3
+                  className={`text-3xl sm:text-4xl font-extrabold tracking-tight ${verdictTextClass(quickVerdict.verdict)}`}
+                >
+                  {formatVerdictLabel(quickVerdict.verdict)}
+                </h3>
+                <p className="text-[15px] sm:text-base text-slate-800 dark:text-slate-200 leading-relaxed max-w-3xl">
+                  {quickVerdict.reason}
+                </p>
+              </div>
             </div>
           ) : null}
         </div>
       ) : (
         <div
-          className={`flex flex-col md:flex-row items-center md:items-start gap-6 p-5 sm:p-6 rounded-2xl border ${verdictBannerClass(agreedVerdict!)}`}
+          className={`p-5 sm:p-7 rounded-2xl border ${verdictBannerClass(agreedVerdict!)}`}
         >
-          <TrustGauge
-            score={report.trustScore}
-            verdict={agreedVerdict!}
-            label="Authenticity Score"
-          />
+          <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-5">
+            {verdictIcon(agreedVerdict!)}
 
-          <div className="flex-1 space-y-3 min-w-0 w-full">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-              <span>Modalities: {report.modalities.join(' + ')}</span>
-              {report.tone && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>Tone: {report.tone}</span>
-                </>
-              )}
-              {quickVerdictAdjusted && quickVerdict && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">
-                    Updated from initial quick verdict ({quickVerdict.verdict}) to match Authenticity Score
+            <div className="flex-1 space-y-3 min-w-0 w-full">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <span>Modalities: {report.modalities.join(' + ')}</span>
+                {report.tone && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Tone: {report.tone}</span>
+                  </>
+                )}
+                {quickVerdictAdjusted && quickVerdict && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-slate-700 dark:text-slate-300 font-medium">
+                      Updated from initial quick verdict ({formatVerdictLabel(quickVerdict.verdict)})
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-600 dark:text-slate-400">
+                  Verification Verdict
+                </p>
+                <h3
+                  className={`text-3xl sm:text-4xl font-extrabold tracking-tight ${verdictTextClass(agreedVerdict!)}`}
+                >
+                  {formatVerdictLabel(agreedVerdict!)}
+                </h3>
+              </div>
+
+              <p className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white leading-snug tracking-tight">
+                {report.summary}
+              </p>
+
+              <p className="text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                <span className="font-semibold text-slate-900 dark:text-white">Recommended action: </span>
+                {report.advice}
+              </p>
+
+              {!report.evidenceAvailable && (
+                <div className="flex items-start gap-2.5 p-3.5 rounded-xl border border-amber-300/90 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-500/10 text-sm text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" strokeWidth={1.75} />
+                  <span>
+                    No matching external news, fact-check, or reference article was found. This result relies primarily on forensic media and linguistic inspection—treat uncorroborated claims with extra caution.
                   </span>
-                </>
+                </div>
               )}
             </div>
-
-            <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-snug tracking-tight">
-              {report.summary}
-            </h3>
-
-            <p className="text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed">
-              <span className="font-semibold text-slate-900 dark:text-white">Recommended action: </span>
-              {report.advice}
-            </p>
-
-            {!report.evidenceAvailable && (
-              <div className="flex items-start gap-2.5 p-3.5 rounded-xl border border-amber-300/90 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-500/10 text-sm text-amber-900 dark:text-amber-200">
-                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" strokeWidth={1.75} />
-                <span>
-                  No matching external news, fact-check, or reference article was found. This score relies primarily on forensic media and linguistic inspection—treat uncorroborated claims with extra caution.
-                </span>
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -222,35 +263,10 @@ export function TrustReportView({
             <span>Generating detailed report...</span>
           </div>
 
-          {/* Gauge + summary skeleton */}
-          <div className="grid grid-cols-1 md:grid-cols-[224px_1fr] gap-6 items-center animate-pulse">
-            <div className="h-36 rounded-2xl bg-slate-200/75 dark:bg-slate-800/70" />
-            <div className="space-y-3">
-              <div className="h-4 w-36 rounded bg-slate-200/80 dark:bg-slate-800/80" />
-              <div className="h-6 w-5/6 rounded bg-slate-200/80 dark:bg-slate-800/80" />
-              <div className="h-4 w-4/5 rounded bg-slate-200/70 dark:bg-slate-800/70" />
-              <div className="h-4 w-2/3 rounded bg-slate-200/70 dark:bg-slate-800/70" />
-            </div>
-          </div>
-
-          {/* Modality breakdown skeleton */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-pulse">
-            {[0, 1, 2].map((idx) => (
-              <div
-                key={idx}
-                className="h-32 rounded-2xl border border-slate-200/80 dark:border-white/[0.06] bg-slate-100/80 dark:bg-slate-800/50 p-4 space-y-2.5"
-              >
-                <div className="h-4 w-24 rounded bg-slate-200 dark:bg-slate-700/80" />
-                <div className="h-3.5 w-full rounded bg-slate-200/80 dark:bg-slate-700/60" />
-                <div className="h-3.5 w-4/5 rounded bg-slate-200/80 dark:bg-slate-700/60" />
-              </div>
-            ))}
-          </div>
-
-          {/* Closest headline & 4-factor table skeleton */}
           <div className="space-y-4 animate-pulse">
-            <div className="h-14 rounded-2xl bg-slate-100/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/[0.06]" />
-            <div className="h-44 rounded-2xl bg-slate-100/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/[0.06]" />
+            <div className="h-16 rounded-2xl bg-slate-100/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/[0.06]" />
+            <div className="h-24 rounded-2xl bg-slate-100/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/[0.06]" />
+            <div className="h-36 rounded-2xl bg-slate-100/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-white/[0.06]" />
           </div>
         </div>
       )}
@@ -285,80 +301,247 @@ export function TrustReportView({
       {/* Full Stage 2 Sections */}
       {report && (
         <>
-          {/* Per-Modality Breakdown */}
-          {report.modalityReports.length > 0 && (
-            <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-4">
-              <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
-                Modality Authenticity Breakdown
-              </h4>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {report.modalityReports.map((mod) => {
-                  const modVerdict = verdictForScore(mod.score);
-                  return (
-                    <div
-                      key={mod.modality}
-                      className="p-4 rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#070B14]/70 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white capitalize">
-                          {modalityIcon(mod.modality)}
-                          <span>{mod.modality}</span>
-                        </div>
-                        <div className="text-sm font-mono font-bold tabular-nums">
-                          <span className={verdictTextClass(modVerdict)}>{mod.score}</span>
-                          <span className="text-slate-500"> / 100</span>
-                        </div>
-                      </div>
-
-                      <div className="text-xs text-slate-600 dark:text-slate-400">
-                        <span>Verdict: </span>
-                        <span className={`font-semibold ${verdictTextClass(modVerdict)}`}>
-                          {modVerdict}
-                        </span>
-                        {mod.isAiGenerated && (
-                          <>
-                            <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
-                            <span className="text-red-600 dark:text-red-400 font-medium">
-                              AI-Generated Cues
-                            </span>
-                          </>
-                        )}
-                        {mod.isManipulated && (
-                          <>
-                            <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
-                            <span className="text-red-600 dark:text-red-400 font-medium">
-                              Edited / Manipulated
-                            </span>
-                          </>
-                        )}
-                      </div>
-
-                      <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                        {mod.summary}
-                      </p>
-
-                      {mod.indicators.length > 0 && (
-                        <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-400 list-disc pl-4">
-                          {mod.indicators.slice(0, 4).map((ind) => (
-                            <li key={ind}>{ind}</li>
-                          ))}
-                        </ul>
-                      )}
-
-                      {mod.extractedText && (
-                        <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400">
-                          <span className="font-semibold text-slate-800 dark:text-slate-300">
-                            Extracted OCR / Transcript:{' '}
-                          </span>
-                          <span className="italic">{mod.extractedText.slice(0, 180)}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+          {/* Expandable Dropdown Box: Text Breakdown, Text Trust Score & Methodology */}
+          <section className="rounded-2xl border border-slate-200/90 dark:border-white/[0.1] bg-slate-50/75 dark:bg-[#070B14]/65 overflow-hidden">
+            <button
+              type="button"
+              aria-expanded={breakdownOpen}
+              onClick={() => setBreakdownOpen((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-100/80 dark:hover:bg-white/[0.03] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600/15 to-cyan-500/20 border border-blue-500/25 dark:border-cyan-400/25 flex items-center justify-center text-blue-600 dark:text-cyan-300 shrink-0">
+                  <SlidersHorizontal className="w-4 h-4" strokeWidth={1.85} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                    Text Breakdown &amp; Methodology
+                  </p>
+                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-400 truncate">
+                    Text Trust Score, modality analysis, 4-factor scoring &amp; rubric methodology
+                  </p>
+                </div>
               </div>
-            </section>
-          )}
+
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="hidden sm:inline text-xs font-mono font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+                  Text Trust Score: {report.trustScore}/100
+                </span>
+                <span
+                  className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors ${
+                    breakdownOpen
+                      ? 'bg-blue-600/10 dark:bg-cyan-400/15 border-blue-500/30 dark:border-cyan-400/30 text-blue-600 dark:text-cyan-300'
+                      : 'bg-white/80 dark:bg-slate-900/70 border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <ChevronDown
+                    strokeWidth={1.75}
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      breakdownOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </div>
+            </button>
+
+            <AnimatePresence initial={false}>
+              {breakdownOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="px-5 pb-6 pt-4 border-t border-slate-200/80 dark:border-white/[0.08] space-y-7 bg-white/60 dark:bg-[#0B1120]/60">
+                    {/* Text Trust Score Gauge + Scoring Guardrails */}
+                    <div className="flex flex-col md:flex-row items-center md:items-start gap-6 p-4 sm:p-5 rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#070B14]/70">
+                      <TrustGauge
+                        score={report.trustScore}
+                        verdict={agreedVerdict!}
+                        label="Text Trust Score"
+                      />
+
+                      <div className="flex-1 space-y-3 min-w-0 w-full">
+                        <div className="space-y-1">
+                          <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
+                            Text &amp; Media Trust Score
+                          </h4>
+                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            Consolidated score of{' '}
+                            <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                              {report.trustScore} / 100
+                            </span>{' '}
+                            mapped to{' '}
+                            <span className={`font-semibold ${verdictTextClass(agreedVerdict!)}`}>
+                              {formatVerdictLabel(agreedVerdict!)}
+                            </span>
+                            .
+                          </p>
+                        </div>
+
+                        {report.limits.length > 0 && (
+                          <ul className="space-y-1.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-xl p-3.5 list-disc pl-7">
+                            {report.limits.map((lim) => (
+                              <li key={lim}>{lim}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Per-Modality / Text Breakdown */}
+                    {report.modalityReports.length > 0 && (
+                      <div className="space-y-3.5">
+                        <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
+                          Text &amp; Modality Breakdown
+                        </h4>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          {report.modalityReports.map((mod) => {
+                            const modVerdict = verdictForScore(mod.score);
+                            return (
+                              <div
+                                key={mod.modality}
+                                className="p-4 rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#070B14]/70 space-y-2.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white capitalize">
+                                    {modalityIcon(mod.modality)}
+                                    <span>{mod.modality}</span>
+                                  </div>
+                                  <div className="text-sm font-mono font-bold tabular-nums">
+                                    <span className={verdictTextClass(modVerdict)}>{mod.score}</span>
+                                    <span className="text-slate-500"> / 100</span>
+                                  </div>
+                                </div>
+
+                                <div className="text-xs text-slate-600 dark:text-slate-400">
+                                  <span>Verdict: </span>
+                                  <span className={`font-semibold ${verdictTextClass(modVerdict)}`}>
+                                    {formatVerdictLabel(modVerdict)}
+                                  </span>
+                                  {mod.isAiGenerated && (
+                                    <>
+                                      <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
+                                      <span className="text-red-600 dark:text-red-400 font-medium">
+                                        AI-Generated Cues
+                                      </span>
+                                    </>
+                                  )}
+                                  {mod.isManipulated && (
+                                    <>
+                                      <span className="mx-1.5 text-slate-400 dark:text-slate-600">·</span>
+                                      <span className="text-red-600 dark:text-red-400 font-medium">
+                                        Edited / Manipulated
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+
+                                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                                  {mod.summary}
+                                </p>
+
+                                {mod.indicators.length > 0 && (
+                                  <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-400 list-disc pl-4">
+                                    {mod.indicators.slice(0, 4).map((ind) => (
+                                      <li key={ind}>{ind}</li>
+                                    ))}
+                                  </ul>
+                                )}
+
+                                {mod.extractedText && (
+                                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400">
+                                    <span className="font-semibold text-slate-800 dark:text-slate-300">
+                                      Extracted OCR / Transcript:{' '}
+                                    </span>
+                                    <span className="italic">{mod.extractedText.slice(0, 180)}</span>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 4-Factor Scoring Breakdown Table */}
+                    <div className="space-y-3.5">
+                      <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
+                        4-Factor Scoring Breakdown
+                      </h4>
+
+                      <div className="overflow-x-auto border border-slate-200/85 dark:border-white/[0.08] rounded-2xl">
+                        <table className="w-full text-left text-sm border-collapse min-w-[520px]">
+                          <thead>
+                            <tr className="bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                              <th className="py-2.5 px-4 font-semibold">Factor</th>
+                              <th className="py-2.5 px-4 font-semibold text-right">Points</th>
+                              <th className="py-2.5 px-4 font-semibold">Rationale</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
+                            {report.factors.map((f) => (
+                              <tr key={f.key}>
+                                <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                                  {f.label}
+                                </td>
+                                <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                                  {f.points} / {f.max}
+                                </td>
+                                <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{f.reason}</td>
+                              </tr>
+                            ))}
+                            <tr className="bg-slate-100/80 dark:bg-slate-900/60 font-semibold text-slate-900 dark:text-white">
+                              <td className="py-2.5 px-4">Text Trust Score</td>
+                              <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                                {report.trustScore} / 100
+                              </td>
+                              <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300 font-normal">
+                                Verdict: {formatVerdictLabel(agreedVerdict!)}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Claims Checked */}
+                    {report.claims.length > 0 && (
+                      <div className="space-y-3">
+                        <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
+                          Claims Checked
+                        </h4>
+                        <div className="divide-y divide-slate-200/80 dark:divide-white/[0.08] border border-slate-200/85 dark:border-white/[0.08] rounded-2xl bg-slate-50/80 dark:bg-[#070B14]/70 overflow-hidden">
+                          {report.claims.map((c, idx) => (
+                            <div key={`${c.text}-${idx}`} className="p-4 space-y-1">
+                              <div className="flex flex-wrap items-baseline gap-2 text-[15px]">
+                                <span
+                                  className={`text-xs font-bold uppercase tracking-wide ${claimStatusClass(c.status)}`}
+                                >
+                                  {c.status}
+                                </span>
+                                <span className="text-slate-400 dark:text-slate-600">·</span>
+                                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                  {c.text}
+                                </span>
+                              </div>
+                              <p className="text-sm text-slate-600 dark:text-slate-300/85 leading-relaxed">
+                                {c.explanation}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Methodology Guide inside the Breakdown Dropdown */}
+                    <MethodologyGuide />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </section>
 
           {/* Closest Live News Headline */}
           <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-2.5">
@@ -415,55 +598,6 @@ export function TrustReportView({
             )}
           </section>
 
-          {/* 4-Factor Scoring Rubric Table */}
-          <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-4">
-            <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
-              4-Factor Scoring Breakdown
-            </h4>
-
-            <div className="overflow-x-auto border border-slate-200/85 dark:border-white/[0.08] rounded-2xl">
-              <table className="w-full text-left text-sm border-collapse min-w-[520px]">
-                <thead>
-                  <tr className="bg-slate-100 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-2.5 px-4 font-semibold">Factor</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Points</th>
-                    <th className="py-2.5 px-4 font-semibold">Rationale</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
-                  {report.factors.map((f) => (
-                    <tr key={f.key}>
-                      <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                        {f.label}
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                        {f.points} / {f.max}
-                      </td>
-                      <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">{f.reason}</td>
-                    </tr>
-                  ))}
-                  <tr className="bg-slate-100/80 dark:bg-slate-900/60 font-semibold text-slate-900 dark:text-white">
-                    <td className="py-2.5 px-4">Authenticity Score</td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums">
-                      {report.trustScore} / 100
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300 font-normal">
-                      Verdict: {agreedVerdict}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {report.limits.length > 0 && (
-              <ul className="space-y-1.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-lg p-3.5 list-disc pl-7">
-                {report.limits.map((lim) => (
-                  <li key={lim}>{lim}</li>
-                ))}
-              </ul>
-            )}
-          </section>
-
           {/* Reasons & Red Flags */}
           {(report.reasons.length > 0 || report.redFlags.length > 0) && (
             <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -492,35 +626,6 @@ export function TrustReportView({
                   </ul>
                 </div>
               )}
-            </section>
-          )}
-
-          {/* Claims Verified */}
-          {report.claims.length > 0 && (
-            <section className="border-t border-slate-200/80 dark:border-white/[0.08] pt-6 space-y-3">
-              <h4 className="text-xs font-semibold text-blue-600 dark:text-cyan-400 uppercase tracking-[0.16em]">
-                Claims Checked
-              </h4>
-              <div className="divide-y divide-slate-200/80 dark:divide-white/[0.08] border border-slate-200/85 dark:border-white/[0.08] rounded-2xl bg-slate-50/80 dark:bg-[#070B14]/70 overflow-hidden">
-                {report.claims.map((c, idx) => (
-                  <div key={`${c.text}-${idx}`} className="p-4 space-y-1">
-                    <div className="flex flex-wrap items-baseline gap-2 text-[15px]">
-                      <span
-                        className={`text-xs font-bold uppercase tracking-wide ${claimStatusClass(c.status)}`}
-                      >
-                        {c.status}
-                      </span>
-                      <span className="text-slate-400 dark:text-slate-600">·</span>
-                      <span className="font-semibold text-slate-900 dark:text-slate-100">
-                        {c.text}
-                      </span>
-                    </div>
-                    <p className="text-sm text-slate-600 dark:text-slate-300/85 leading-relaxed">
-                      {c.explanation}
-                    </p>
-                  </div>
-                ))}
-              </div>
             </section>
           )}
 

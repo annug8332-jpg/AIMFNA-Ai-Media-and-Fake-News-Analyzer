@@ -506,11 +506,6 @@ export default function App() {
                   </a>
                 </li>
                 <li>
-                  <a href="#methodology" className="hover:text-blue-600 dark:hover:text-cyan-300 transition-colors">
-                    Scoring Methodology
-                  </a>
-                </li>
-                <li>
                   <a href="#history" className="hover:text-blue-600 dark:hover:text-cyan-300 transition-colors">
                     Saved Checks
                   </a>

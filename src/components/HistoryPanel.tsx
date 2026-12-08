@@ -1,7 +1,7 @@
 import { BookmarkCheck, History, MailCheck, Search, SearchX, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { SavedAnalysisRecord, Verdict } from '../types/analysis';
-import { verdictForScore, verdictTextClass } from './TrustGauge';
+import { formatVerdictLabel, verdictForScore, verdictTextClass } from './TrustGauge';
 
 interface HistoryPanelProps {
   items: SavedAnalysisRecord[];
@@ -97,7 +97,7 @@ export function HistoryPanel({
                       : 'text-slate-600 dark:text-slate-300/80 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  {f === 'ALL' ? 'All' : f}
+                  {f === 'ALL' ? 'All' : formatVerdictLabel(f)}
                 </button>
               ))}
             </div>
@@ -198,7 +198,7 @@ export function HistoryPanel({
                       const agreedVerdict = verdictForScore(item.trustScore);
                       return (
                         <span className={`font-semibold ${verdictTextClass(agreedVerdict)}`}>
-                          {agreedVerdict}
+                          {formatVerdictLabel(agreedVerdict)}
                         </span>
                       );
                     })()}
