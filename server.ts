@@ -4,6 +4,12 @@ import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { buildBackendPromptPdfBuffer } from './server/backendPromptPdf.ts';
+import { buildComprehensiveManualPdfBuffer } from './server/comprehensiveManualPdf.ts';
+import { buildFrontendPromptPdfBuffer } from './server/frontendPromptPdf.ts';
+import { buildPresentationPdfBuffer, buildPresentationPptxBuffer } from './server/presentationDeck.ts';
+import { buildProjectReportPdfBuffer } from './server/projectReportPdf.ts';
+import { buildPromptsPdfBuffer } from './server/promptPdf.ts';
 import { fetchNewsArticleFromUrl } from './server/urlFetcher.ts';
 import { buildProjectZipBuffer } from './server/zipExport.ts';
 import type { StreamProgressEvent } from './src/types/analysis.ts';
@@ -378,22 +384,119 @@ async function startServer() {
     res.sendFile(pdfPath);
   });
 
-  app.get('/AIMFNA_Project_Presentation.pdf', (_req, res) => {
-    const candidates = [
-      '/tmp/aimfna-report/AIMFNA_Project_Presentation.pdf',
-      path.join(
-        __dirname,
-        '.aistudio/artifacts/brain/8e48dacf-d52e-44fe-a23b-342fe1f156c9/AIMFNA_Project_Presentation.pdf',
-      ),
-    ];
-    const pdfPath = candidates.find((p) => fs.existsSync(p));
-    if (!pdfPath) {
-      res.status(404).json({ error: 'Project presentation PDF not found.' });
-      return;
+  app.get('/AIMFNA_Project_Presentation.pptx', async (_req, res) => {
+    try {
+      const pptxBuf = await buildPresentationPptxBuffer(__dirname);
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      );
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="AIMFNA_Project_Presentation.pptx"',
+      );
+      res.setHeader('Content-Length', String(pptxBuf.length));
+      res.send(pptxBuf);
+    } catch (err) {
+      console.error('PPTX presentation export failed:', err);
+      res.status(500).json({ error: 'Failed to generate AIMFNA_Project_Presentation.pptx.' });
     }
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'attachment; filename="AIMFNA_Project_Presentation.pdf"');
-    res.sendFile(pdfPath);
+  });
+
+  app.get('/AIMFNA_Project_Presentation.pdf', (_req, res) => {
+    try {
+      const pdfBuf = buildPresentationPdfBuffer(__dirname);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="AIMFNA_Project_Presentation.pdf"',
+      );
+      res.setHeader('Content-Length', String(pdfBuf.length));
+      res.send(pdfBuf);
+    } catch (err) {
+      console.error('PDF presentation export failed:', err);
+      res.status(500).json({ error: 'Failed to generate AIMFNA_Project_Presentation.pdf.' });
+    }
+  });
+
+  app.get('/AIMFNA_Frontend_Backend_Prompts.pdf', (_req, res) => {
+    try {
+      const pdfBuf = buildPromptsPdfBuffer();
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="AIMFNA_Frontend_Backend_Prompts.pdf"',
+      );
+      res.setHeader('Content-Length', String(pdfBuf.length));
+      res.send(pdfBuf);
+    } catch (err) {
+      console.error('Prompts PDF export failed:', err);
+      res.status(500).json({ error: 'Failed to generate AIMFNA_Frontend_Backend_Prompts.pdf.' });
+    }
+  });
+
+  app.get('/AIMFNA_Frontend_Prompt.pdf', (_req, res) => {
+    try {
+      const pdfBuf = buildFrontendPromptPdfBuffer(__dirname);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="AIMFNA_Frontend_Prompt.pdf"',
+      );
+      res.setHeader('Content-Length', String(pdfBuf.length));
+      res.send(pdfBuf);
+    } catch (err) {
+      console.error('Frontend prompt PDF export failed:', err);
+      res.status(500).json({ error: 'Failed to generate AIMFNA_Frontend_Prompt.pdf.' });
+    }
+  });
+
+  app.get('/AIMFNA_Backend_Prompt.pdf', (_req, res) => {
+    try {
+      const pdfBuf = buildBackendPromptPdfBuffer();
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="AIMFNA_Backend_Prompt.pdf"',
+      );
+      res.setHeader('Content-Length', String(pdfBuf.length));
+      res.send(pdfBuf);
+    } catch (err) {
+      console.error('Backend prompt PDF export failed:', err);
+      res.status(500).json({ error: 'Failed to generate AIMFNA_Backend_Prompt.pdf.' });
+    }
+  });
+
+  app.get('/AIMFNA_Comprehensive_Project_Report.pdf', (_req, res) => {
+    try {
+      const pdfBuf = buildProjectReportPdfBuffer();
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="AIMFNA_Comprehensive_Project_Report.pdf"',
+      );
+      res.setHeader('Content-Length', String(pdfBuf.length));
+      res.send(pdfBuf);
+    } catch (err) {
+      console.error('Project report PDF export failed:', err);
+      res.status(500).json({ error: 'Failed to generate AIMFNA_Comprehensive_Project_Report.pdf.' });
+    }
+  });
+
+  app.get('/AIMFNA_Complete_Project_Manual.pdf', (_req, res) => {
+    try {
+      const pdfBuf = buildComprehensiveManualPdfBuffer(__dirname);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="AIMFNA_Complete_Project_Manual.pdf"',
+      );
+      res.setHeader('Content-Length', String(pdfBuf.length));
+      res.send(pdfBuf);
+    } catch (err) {
+      console.error('Complete manual PDF export failed:', err);
+      res.status(500).json({ error: 'Failed to generate AIMFNA_Complete_Project_Manual.pdf.' });
+    }
   });
 
   if (!isProd) {

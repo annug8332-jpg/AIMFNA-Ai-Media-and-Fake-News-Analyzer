@@ -353,15 +353,6 @@ export default function App() {
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 p-3.5">
-                    <p className="text-xs font-medium text-cyan-300 tracking-wide">
-                      IN · US · UK News Editions
-                    </p>
-                  </div>
                 </div>
               </div>
             </section>
